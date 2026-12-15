@@ -10,7 +10,7 @@
 // bolus uncertain rather than refused -- see Pump.Receive.
 package pump
 
-import "github.com/LoopKit/mdt/pkg/encoding"
+import "github.com/LoopKit/mdtsim/pkg/encoding"
 
 // Packet types (PacketType.swift).
 const (

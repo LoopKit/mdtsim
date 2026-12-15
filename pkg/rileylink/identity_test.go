@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LoopKit/mdt/pkg/bluetooth"
+	"github.com/LoopKit/mdtsim/pkg/bluetooth"
 )
 
 // TestIdentityKeepsItsAddress: the RileyLink gets an address the first

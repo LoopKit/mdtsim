@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/LoopKit/mdt/pkg/encoding"
-	"github.com/LoopKit/mdt/pkg/rileylink"
+	"github.com/LoopKit/mdtsim/pkg/encoding"
+	"github.com/LoopKit/mdtsim/pkg/rileylink"
 )
 
 // These drive the pump through the simulated RileyLink firmware, the way

@@ -1,6 +1,6 @@
-# mdt — a Medtronic pump simulator for Loop
+# mdtsim — a Medtronic pump simulator for Loop
 
-`mdt` answers Loop the way a Medtronic pump does, so the pump paths in
+`mdtsim` answers Loop the way a Medtronic pump does, so the pump paths in
 MinimedKit can be exercised without a pump: faults, a flat refusal, and
 above all **uncertain delivery**, which is hard to produce with real
 hardware and is the state most likely to be mishandled.

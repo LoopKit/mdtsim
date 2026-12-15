@@ -9,7 +9,7 @@ import (
 	toml "github.com/pelletier/go-toml"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/LoopKit/mdt/pkg/bluetooth"
+	"github.com/LoopKit/mdtsim/pkg/bluetooth"
 )
 
 // MaxNameLength is the longest name that fits in the scan response, which

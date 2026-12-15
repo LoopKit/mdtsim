@@ -1,4 +1,4 @@
-module github.com/LoopKit/mdt
+module github.com/LoopKit/mdtsim
 
 go 1.21
 

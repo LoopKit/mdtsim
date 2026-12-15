@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/LoopKit/mdt/pkg/encoding"
+	"github.com/LoopKit/mdtsim/pkg/encoding"
 )
 
 func addr(t *testing.T, s string) [3]byte {
