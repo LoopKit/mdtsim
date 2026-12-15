@@ -1,0 +1,129 @@
+package pump
+
+import (
+	"fmt"
+	"math"
+	"time"
+)
+
+// The bodies a pump sends back. Each is padded to 65 bytes by reply();
+// the lengths and offsets are the ones MinimedKit reads.
+
+// modelBody is what GetPumpModelCarelinkMessageBody reads: the model's
+// three ASCII digits at offset 2.
+func modelBody(model string) []byte {
+	b := []byte{0x09, byte(len(model))}
+	return append(b, []byte(model)...)
+}
+
+// statusBody is ReadPumpStatusMessageBody: bolusing at 2, suspended at 3.
+func statusBody(bolusing, suspended bool) []byte {
+	flag := func(v bool) byte {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	return []byte{0x03, 0x03, flag(bolusing), flag(suspended)}
+}
+
+// reservoirBody is ReadRemainingInsulinMessageBody, which reads the
+// strokes remaining as a big-endian pair at 1..3 for the x23 and later,
+// and at 2..3 for older pumps, divided by the model's pulses per unit.
+func reservoirBody(units float64, model string) []byte {
+	pulses := 20
+	if generation(model) >= 23 {
+		pulses = 40
+	}
+	strokes := int(math.Round(units * float64(pulses)))
+	if generation(model) >= 23 {
+		return []byte{0x05, byte(strokes >> 8), byte(strokes), byte(strokes >> 8), byte(strokes)}
+	}
+	return []byte{0x02, byte(strokes >> 8), byte(strokes)}
+}
+
+// batteryBody is GetBatteryCarelinkMessageBody: the volts as a big-endian
+// pair at 1..3, in hundredths.
+func batteryBody(volts float64) []byte {
+	v := int(math.Round(volts * 100))
+	return []byte{0x03, 0x00, byte(v >> 8), byte(v)}
+}
+
+// timeBody is ReadTimeCarelinkMessageBody: hour, minute, second, then the
+// year as a big-endian pair, month and day.
+func timeBody(t time.Time) []byte {
+	return []byte{
+		0x07,
+		byte(t.Hour()), byte(t.Minute()), byte(t.Second()),
+		byte(t.Year() >> 8), byte(t.Year()),
+		byte(t.Month()), byte(t.Day()),
+	}
+}
+
+func firmwareBody() []byte {
+	s := "VER 2.4A1.1"
+	return append([]byte{byte(len(s))}, []byte(s)...)
+}
+
+// decodeBolus reads the dose out of a bolus command's arguments, the
+// inverse of BolusCarelinkMessageBody: a length byte then that many bytes
+// of strokes, which are 40ths of a unit on the x23 and later and 10ths
+// before.
+func decodeBolus(body []byte, model string) float64 {
+	if len(body) < 2 {
+		return 0
+	}
+	n := int(body[0])
+	if n < 1 || n > 2 || len(body) < 1+n {
+		return 0
+	}
+	strokes := 0
+	for _, b := range body[1 : 1+n] {
+		strokes = strokes<<8 | int(b)
+	}
+	return float64(strokes) / float64(insulinBitPackingScale(model))
+}
+
+func messageName(t byte) string {
+	switch t {
+	case MsgPumpAck:
+		return "pumpAck"
+	case MsgBolus:
+		return "bolus"
+	case MsgPowerOn:
+		return "powerOn"
+	case MsgGetPumpModel:
+		return "getPumpModel"
+	case MsgReadPumpStatus:
+		return "readPumpStatus"
+	case MsgReadRemainingInsulin:
+		return "readRemainingInsulin"
+	case MsgGetBattery:
+		return "getBattery"
+	case MsgReadTime:
+		return "readTime"
+	case MsgSuspendResume:
+		return "suspendResume"
+	case MsgButtonPress:
+		return "buttonPress"
+	case MsgReadTempBasal:
+		return "readTempBasal"
+	case MsgChangeTempBasal:
+		return "changeTempBasal"
+	case MsgReadSettings:
+		return "readSettings"
+	case MsgGetHistoryPage:
+		return "getHistoryPage"
+	}
+	return fmt.Sprintf("message %#x", t)
+}
+
+func silenceName(s Silence) string {
+	switch s {
+	case SilenceCommand:
+		return "ignoring the command, so the bolus is certainly not delivered"
+	case SilenceArguments:
+		return "acked the command and ignoring the dose, so delivery is uncertain"
+	}
+	return "answering"
+}

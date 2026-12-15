@@ -1,0 +1,273 @@
+package pump
+
+import (
+	"sync"
+	"time"
+
+	log "github.com/sirupsen/logrus"
+)
+
+// Silence says which half of a command the pump leaves unanswered, which
+// is the whole point of this simulator: where the silence falls decides
+// whether Loop treats a bolus as refused or as uncertain.
+//
+// MinimedKit runs a command as two exchanges (runCommandWithArguments):
+// a short message the pump acks, then the arguments the pump acks. A
+// failure in the first is PumpCommandError.command, which setNormalBolus
+// turns into SetBolusError.certain; a failure in the second is
+// PumpCommandError.arguments, which becomes SetBolusError.uncertain. Only
+// the second leaves a pump that may be delivering insulin nobody recorded.
+type Silence int
+
+const (
+	// Answer everything, as a pump in range does.
+	SilenceNone Silence = iota
+	// Ignore the short message: Loop never gets as far as sending the
+	// dose, so the bolus is certainly not delivered.
+	SilenceCommand
+	// Ack the short message and ignore the arguments: the pump has been
+	// told a bolus is coming and said yes, and then Loop hears nothing
+	// about the dose itself. This is the uncertain case.
+	SilenceArguments
+)
+
+// Bolus is a dose the pump took.
+type Bolus struct {
+	Units float64
+	At    time.Time
+}
+
+// Pump is a Medtronic pump on the air.
+type Pump struct {
+	mu      sync.Mutex
+	address [3]byte
+	model   string
+
+	awakeUntil time.Time
+
+	suspended bool
+	bolusing  bool
+	reservoir float64 // units left
+	battery   float64 // volts
+
+	delivered []Bolus
+
+	// silence applies to the next command of silenceType, once.
+	silence     Silence
+	silenceType byte
+
+	// expecting is the message type whose arguments the pump is waiting
+	// for, having acked its short message.
+	expecting byte
+
+	now func() time.Time
+}
+
+// Config is how a simulated pump starts out.
+type Config struct {
+	// Address is the pump's serial, the six hex digits Loop is given
+	// when the pump is added, as three bytes.
+	Address [3]byte
+	// Model is "723", "522" and so on. The generation (the last two
+	// digits) decides how a dose is packed: see InsulinBitPackingScale.
+	Model string
+	// Reservoir is the units of insulin in it.
+	Reservoir float64
+}
+
+// New makes a pump that answers for Address.
+func New(c Config) *Pump {
+	if c.Model == "" {
+		c.Model = "723"
+	}
+	if c.Reservoir == 0 {
+		c.Reservoir = 150
+	}
+	return &Pump{
+		address:   c.Address,
+		model:     c.Model,
+		reservoir: c.Reservoir,
+		battery:   1.45,
+		now:       time.Now,
+	}
+}
+
+// SetClock replaces the pump's clock, for tests.
+func (p *Pump) SetClock(now func() time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.now = now
+}
+
+// Silence makes the pump leave one half of the next command of this
+// message type unanswered. Loop's own retries inside that exchange are
+// part of the same half, so the silence holds until the half is over.
+func (p *Pump) Silence(s Silence, msgType byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.silence, p.silenceType = s, msgType
+}
+
+// Delivered is every bolus the pump took, in order. A bolus Loop could not
+// confirm is still in here: that is what makes the delivery uncertain
+// rather than failed, and what Loop reconciles from history later.
+func (p *Pump) Delivered() []Bolus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]Bolus(nil), p.delivered...)
+}
+
+// Suspend stops and restarts delivery, as the pump's own buttons would.
+func (p *Pump) Suspend(suspended bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.suspended = suspended
+}
+
+// InsulinBitPackingScale is how a dose is packed for this model: 40ths of
+// a unit from the x23 on, 10ths before (PumpModel.swift).
+func (p *Pump) InsulinBitPackingScale() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return insulinBitPackingScale(p.model)
+}
+
+func insulinBitPackingScale(model string) int {
+	if generation(model) >= 23 {
+		return 40
+	}
+	return 10
+}
+
+func generation(model string) int {
+	if len(model) != 3 {
+		return 0
+	}
+	return int(model[1]-'0')*10 + int(model[2]-'0')
+}
+
+// Receive answers one packet, or returns nil to say nothing at all, which
+// the RileyLink reports to Loop as a receive timeout.
+func (p *Pump) Receive(packet []byte) []byte {
+	m, ok := ParseMessage(packet)
+	if !ok {
+		log.Debugf("pump; a packet that is not a message: %x", packet)
+		return nil
+	}
+	if m.Address != p.address {
+		// Another pump's traffic. A real one stays quiet, which is what
+		// stops Loop acting on a stranger's pump (PumpOpsError.crosstalk).
+		log.Debugf("pump; not for %x: %x", p.address, m.Address)
+		return nil
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	silent := p.isSilent(m)
+	if silent {
+		log.Infof("pump; saying nothing to %s (%s)", messageName(m.Type), silenceName(p.silence))
+	}
+
+	if m.IsShort() {
+		if silent {
+			// The pump never heard the command, so it does nothing.
+			return nil
+		}
+		return p.receiveShort(m)
+	}
+
+	// The pump acts on arguments it has received whether or not its answer
+	// is heard. Dropping the packet before this point would make a silent
+	// arguments exchange look like nothing was delivered, which is the
+	// opposite of what makes it dangerous.
+	out := p.receiveArguments(m)
+	if silent {
+		return nil
+	}
+	return out
+}
+
+// isSilent reports whether this message is the one the pump has been told
+// to ignore, and clears the instruction once that half of the command is
+// over.
+func (p *Pump) isSilent(m Message) bool {
+	if p.silence == SilenceNone || m.Type != p.silenceType {
+		return false
+	}
+	switch p.silence {
+	case SilenceCommand:
+		// The short message is never acked, so Loop never sends the
+		// arguments; the instruction stands until it gives up and asks
+		// for something else.
+		return m.IsShort()
+	case SilenceArguments:
+		if m.IsShort() {
+			return false // ack the command half, as a real pump does
+		}
+		return true
+	}
+	return false
+}
+
+// receiveShort answers a read, or the command half of a two-part command.
+func (p *Pump) receiveShort(m Message) []byte {
+	switch m.Type {
+	// Reads: the pump answers with the data itself.
+	case MsgGetPumpModel:
+		return p.reply(MsgGetPumpModel, modelBody(p.model))
+	case MsgReadPumpStatus:
+		return p.reply(MsgReadPumpStatus, statusBody(p.bolusing, p.suspended))
+	case MsgReadRemainingInsulin:
+		return p.reply(MsgReadRemainingInsulin, reservoirBody(p.reservoir, p.model))
+	case MsgGetBattery:
+		return p.reply(MsgGetBattery, batteryBody(p.battery))
+	case MsgReadTime:
+		return p.reply(MsgReadTime, timeBody(p.now()))
+	case MsgReadFirmwareVersion:
+		return p.reply(MsgReadFirmwareVersion, firmwareBody())
+
+	// Commands: the pump acks and waits for the arguments.
+	case MsgPowerOn, MsgBolus, MsgButtonPress, MsgSuspendResume,
+		MsgSelectBasalProfile, MsgChangeTempBasal, MsgChangeTime:
+		p.expecting = m.Type
+		return p.ack()
+	}
+
+	log.Warnf("pump; nothing to say to %s (%#x)", messageName(m.Type), m.Type)
+	return nil
+}
+
+// receiveArguments carries out a command the pump already acked.
+func (p *Pump) receiveArguments(m Message) []byte {
+	if p.expecting != m.Type {
+		// A real pump expects the command before its arguments.
+		log.Warnf("pump; arguments for %s without the command", messageName(m.Type))
+		return nil
+	}
+	p.expecting = 0
+
+	switch m.Type {
+	case MsgPowerOn:
+		// The body is how long to stay awake, in minutes.
+		minutes := 1
+		if len(m.Body) >= 2 && m.Body[1] > 0 {
+			minutes = int(m.Body[1])
+		}
+		p.awakeUntil = p.now().Add(time.Duration(minutes) * time.Minute)
+	case MsgBolus:
+		units := decodeBolus(m.Body, p.model)
+		// The pump takes the dose the moment it has the arguments --
+		// before it answers. Loop hearing the answer or not makes no
+		// difference to the insulin, which is why an unanswered
+		// arguments exchange is uncertain and not a refusal.
+		p.delivered = append(p.delivered, Bolus{Units: units, At: p.now()})
+		p.reservoir -= units
+		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
+	case MsgSuspendResume:
+		if len(m.Body) >= 2 {
+			p.suspended = m.Body[1] != 0
+		}
+	}
+	return p.ack()
+}
