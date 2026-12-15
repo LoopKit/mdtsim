@@ -45,12 +45,31 @@ delivered, which is the opposite of what makes it hazardous.
   `MockPumpMessageSender.swift`.
 - `pkg/pump` — the pump: reads (model, status, reservoir, battery, time),
   the two-phase command protocol, dose packing (40ths of a unit from the
-  x23 on, 10ths before), and the silence controls above.
+  x23 on, 10ths before), history pages, and the silence controls above.
 - `pkg/rileylink` — the simulated RileyLink, taken from
   [LoopKit/pod#39](https://github.com/LoopKit/pod/pull/39) with its radio
   interface renamed from `Pod` to `Device`. **This copy is temporary**: it
   belongs in a package both simulators import, and the rename goes back
   upstream when that happens.
+
+## History pages
+
+History is the only way Loop ever settles a bolus it could not confirm, so
+the page handover is here too. A page is 1024 bytes — events packed from
+the front, zeroes to the end, a CRC-16 over the first 1022 in the last two
+— and it comes over the air in sixteen frames of sixty-four bytes, the
+phone acknowledging each one to ask for the next. A page the pump does not
+have is refused with `pageDoesNotExist`, which is how a reader learns it
+has everything.
+
+A dose the pump took but could not be heard acknowledging is **in that
+page**, which is the point: a driver that trusts history finds it, and one
+that doesn't stacks the next bolus on top of insulin nobody counted.
+
+The CRC is checked against two real pages lifted from MinimedKit's own
+tests (`pkg/pump/testdata`), not against this simulator's arithmetic, and
+the bolus reader in the tests is anchored on a record out of one of them
+before it is trusted to check what the encoder writes.
 
 ## Still to do
 
@@ -58,10 +77,13 @@ delivered, which is the opposite of what makes it hazardous.
   stays in LoopKit/pod#39 for now, so nothing here yet advertises to a
   phone. Its `largestResponse` is also sized for an Eros packet; a
   Medtronic response body is 65 bytes, so a message is 70 and its packet
-  about 106, and that constant has to grow before Loop can read one.
-- History pages, so a dose Loop could not confirm can be reconciled the
-  way MinimedKit reconciles it.
+  about 106, and that constant has to grow before Loop can read one — a
+  history frame is exactly that size, so this is the first thing the
+  transport will hit.
 - Temp basal and settings reads.
+- More history event types. Only the normal bolus is written. An event
+  type the simulator fills in wrongly is worse than one it does not offer,
+  so the rest wait until there is something to check them against.
 
 ## Tests
 
