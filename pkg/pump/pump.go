@@ -60,6 +60,9 @@ type Pump struct {
 	// for, having acked its short message.
 	expecting byte
 
+	// xfer is the history page being handed over, if one is.
+	xfer *historyXfer
+
 	now func() time.Time
 }
 
@@ -227,9 +230,16 @@ func (p *Pump) receiveShort(m Message) []byte {
 	case MsgReadFirmwareVersion:
 		return p.reply(MsgReadFirmwareVersion, firmwareBody())
 
+	// An acknowledgement from the phone, which during a history read is
+	// how it asks for the frame after the one it just got. At any other
+	// time there is nothing to say back.
+	case MsgPumpAck:
+		return p.nextFrame()
+
 	// Commands: the pump acks and waits for the arguments.
 	case MsgPowerOn, MsgBolus, MsgButtonPress, MsgSuspendResume,
-		MsgSelectBasalProfile, MsgChangeTempBasal, MsgChangeTime:
+		MsgSelectBasalProfile, MsgChangeTempBasal, MsgChangeTime,
+		MsgGetHistoryPage:
 		p.expecting = m.Type
 		return p.ack()
 	}
@@ -268,6 +278,22 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		if len(m.Body) >= 2 {
 			p.suspended = m.Body[1] != 0
 		}
+	case MsgGetHistoryPage:
+		pageNum := 0
+		if len(m.Body) >= 2 {
+			pageNum = int(m.Body[1])
+		}
+		page, ok := p.historyPage(pageNum)
+		if !ok {
+			log.Infof("pump; no history page %d", pageNum)
+			p.xfer = nil
+			return p.errorResponse(errPageDoesNotExist)
+		}
+		// Unlike every other command, the answer to the arguments is the
+		// data itself rather than an acknowledgement: the first frame.
+		p.xfer = &historyXfer{frames: framesFor(page)}
+		log.Infof("pump; handing over history page %d, %d events", pageNum, len(p.delivered))
+		return p.nextFrame()
 	}
 	return p.ack()
 }
