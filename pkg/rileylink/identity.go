@@ -19,9 +19,9 @@ const MaxNameLength = 29
 
 // Identity is what makes this RileyLink the same one to the phone from run
 // to run: its Bluetooth address and its name. A real RileyLink keeps both
-// for life, while pods come and go, so the identity has a file of its own,
-// which -fresh leaves alone. Were the RileyLink to take the pod's address,
-// each fresh pod would show up in Loop as one more RileyLink.
+// for life, whatever it is talking to, so they live in a file of their own
+// rather than being made afresh at each start -- otherwise every run would
+// show up in Loop as one more RileyLink to pair.
 type Identity struct {
 	Address string `toml:"ble_address"`
 	// Name is a name the phone gave it or -rlname set, which it keeps. While

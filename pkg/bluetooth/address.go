@@ -6,10 +6,10 @@ import (
 )
 
 // RandomStaticAddress makes a random static Bluetooth address, written most
-// significant byte first, as in "C4:1F:22:9A:07:5E". Each fresh pod gets its
-// own, as every real pod has its own address. A phone then treats a new pod as
-// a new device, with nothing cached from the pod before it, which may have
-// been the other kind with a different data characteristic.
+// significant byte first, as in "C4:1F:22:9A:07:5E". The simulated RileyLink
+// is given one the first time it runs and then keeps it, as a real RileyLink
+// keeps its own, so the phone goes on recognising the same device rather
+// than finding another one to pair at every start.
 func RandomStaticAddress() string {
 	var a [6]byte
 	for {
