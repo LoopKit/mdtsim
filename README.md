@@ -106,11 +106,53 @@ or later radio, so name a dongle with `-hci` rather than use a Pi 3B's own
 4.1 radio. The simulator says so at connect time instead of leaving it to
 be discovered when a page read is cut short.
 
+## Steering it while it runs
+
+One pairing can serve a whole run of cases. The simulator serves a web page
+and a JSON API on `-api` (`:8081` unless told otherwise; `-api ""` for
+neither), so open `http://<the Pi>:8081/` in a browser. The page is
+self-contained and needs no internet on the Pi.
+
+![The web page](docs/screenshot.png)
+
+It shows the reservoir and battery, when the phone last asked the pump for
+anything, every bolus the pump took (heard or not), and what happened
+lately. It changes three things:
+
+- **What the next bolus meets**: answered, refused (`command`), taken and
+  unheard (`arguments`), or lost on the air (`lost`). The last two look the
+  same to Loop, an uncertain bolus, and differ in whether insulin moved:
+  after `lost` nothing is delivered and nothing is in history. The choice
+  stays until it is changed.
+- **The range between the RileyLink and the pump**: out of range, the pump
+  hears nothing, so it neither answers nor acts. The phone keeps its
+  Bluetooth link to the RileyLink, which is what a pump left in another
+  room looks like. It can be out of range until brought back, or for a
+  number of minutes.
+- **The pump itself**: the model (any that MinimedKit knows, 508 to 754),
+  reservoir, battery, and suspended or not. The model decides how doses and
+  history are packed. Loop reads it when the pump is added and keeps it, so
+  after a model change delete the pump in Loop and add it again.
+
+The same from a shell:
+
+```bash
+curl -s rpi:8081/status
+curl -s -XPOST rpi:8081/silence -d '{"mode":"arguments"}'   # none, command, arguments, lost
+curl -s -XPOST rpi:8081/outage  -d '{"on":true}'            # out of range until {"on":false}
+curl -s -XPOST rpi:8081/outage  -d '{"seconds":300}'        # out of range for five minutes
+curl -s -XPOST rpi:8081/pump    -d '{"model":"522","reservoir":80,"battery":1.25,"suspended":true}'
+```
+
+`/pump` takes any of its four fields and leaves the rest alone. Every POST
+answers with the status that results, and a request with a bad value
+changes nothing. The API has no password: run it on a bench network.
+
+Signals still work for the silence: `USR1` for `arguments`, `USR2` for
+`lost`, `HUP` for `none`.
+
 ## Still to do
 
-- **A way to arm the silence while it runs.** `-silence` arms the next
-  bolus at startup, which is enough for one end-to-end test but means a
-  restart for the next; the pod simulator has a control API for this.
 - Temp basal and settings reads.
 - More history event types. Only the normal bolus is written. An event
   type the simulator fills in wrongly is worse than one it does not offer,

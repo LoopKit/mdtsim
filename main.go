@@ -31,6 +31,7 @@ func main() {
 	hci := flag.Int("hci", -1, "Bluetooth adapter to serve the RileyLink from: 0 for hci0, -1 for the first with LE support. A history frame needs a bigger ATT MTU than a Pi 3B's own 4.1 radio will negotiate, so name a 4.2 or later dongle")
 	rlFile := flag.String("rileylink", "rileylink.toml", "the simulated RileyLink's address and name, so the phone sees the same one from run to run")
 	rlName := flag.String("rlname", "", "name the simulated RileyLink, and keep the name (at most 29 characters). Without it, a name Loop gave it, else \":: Fake RileyLink NN ::\" from the last number of this machine's IP address")
+	api := flag.String("api", ":8081", "address for the web page and the HTTP API, which show the pump and change the silence, the range and the model while it runs; empty for neither")
 	trace := flag.Bool("v", false, "log every packet")
 	quiet := flag.Bool("q", false, "log less")
 	flag.Parse()
@@ -48,7 +49,10 @@ func main() {
 	if err != nil {
 		fatalf("-serial: %s", err)
 	}
-	wanted, err := parseSilence(*silence)
+	if !pump.KnownModel(*model) {
+		fatalf("-model: %q is not one of %s", *model, strings.Join(pump.Models, ", "))
+	}
+	wanted, err := pump.ParseSilence(*silence)
 	if err != nil {
 		fatalf("-silence: %s", err)
 	}
@@ -92,6 +96,10 @@ func main() {
 		fatalf("could not serve the RileyLink: %s", err)
 	}
 
+	if *api != "" {
+		go serveAPI(*api, p, server.Name)
+	}
+
 	// ServeGATT returns once the adapter is open: gatt serves from its own
 	// goroutines, so returning from main here would end the simulator
 	// before Bluetooth had powered on. Stay until told to stop.
@@ -129,18 +137,8 @@ func parseSerial(s string) ([3]byte, error) {
 	return a, nil
 }
 
-func parseSilence(s string) (pump.Silence, error) {
-	switch strings.ToLower(s) {
-	case "none", "":
-		return pump.SilenceNone, nil
-	case "command":
-		return pump.SilenceCommand, nil
-	case "arguments":
-		return pump.SilenceArguments, nil
-	case "lost":
-		return pump.SilenceLost, nil
-	}
-	return pump.SilenceNone, fmt.Errorf("%q is not none, command, arguments or lost", s)
+func errorf(format string, args ...interface{}) error {
+	return fmt.Errorf(format, args...)
 }
 
 func fatalf(format string, args ...interface{}) {

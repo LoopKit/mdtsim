@@ -1,6 +1,8 @@
 package pump
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,8 +41,8 @@ const (
 
 // Bolus is a dose the pump took.
 type Bolus struct {
-	Units float64
-	At    time.Time
+	Units float64   `json:"units"`
+	At    time.Time `json:"at"`
 }
 
 // Pump is a Medtronic pump on the air.
@@ -68,6 +70,18 @@ type Pump struct {
 
 	// xfer is the history page being handed over, if one is.
 	xfer *historyXfer
+
+	// outOfRange is the pump too far from the RileyLink to hear it, until
+	// told otherwise; outageUntil is the same for a while. Either way the
+	// pump hears nothing, so it neither answers nor acts.
+	outOfRange  bool
+	outageUntil time.Time
+
+	// What the tester sees: when the phone last asked for anything, how
+	// many packets went unheard, and the last few things that happened.
+	lastAsked time.Time
+	unheard   int
+	events    []Event
 
 	now func() time.Time
 }
@@ -114,7 +128,87 @@ func (p *Pump) SetClock(now func() time.Time) {
 func (p *Pump) Silence(s Silence, msgType byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if s != p.silence {
+		p.note("the next " + messageName(msgType) + ": " + silenceName(s))
+	}
 	p.silence, p.silenceType = s, msgType
+}
+
+// SetOutOfRange takes the pump out of the RileyLink's range, or brings it
+// back. Out of range it hears nothing: no answer, and no dose taken, which
+// is what tells this apart from a silence. It ends a timed outage too.
+func (p *Pump) SetOutOfRange(out bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.outOfRange, p.outageUntil = out, time.Time{}
+	if out {
+		p.note("out of range of the RileyLink")
+	} else {
+		p.note("back in range of the RileyLink")
+	}
+}
+
+// OutageFor takes the pump out of range for d, after which it answers
+// again by itself, as a pump does when its wearer walks back.
+func (p *Pump) OutageFor(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.outOfRange, p.outageUntil = false, p.now().Add(d)
+	p.note("out of range of the RileyLink for " + d.String())
+}
+
+// unreachable is whether the pump can hear the RileyLink right now.
+func (p *Pump) unreachable() bool {
+	if p.outOfRange {
+		return true
+	}
+	if p.outageUntil.IsZero() {
+		return false
+	}
+	if p.now().Before(p.outageUntil) {
+		return true
+	}
+	p.outageUntil = time.Time{}
+	p.note("back in range of the RileyLink")
+	return false
+}
+
+// SetModel makes this a different pump: "522", "723" and so on. The model
+// decides how a dose and a history record are packed, so anything half
+// done is dropped. Loop reads the model when the pump is added and keeps
+// it, so a pump already added has to be added again to see the change.
+func (p *Pump) SetModel(model string) error {
+	if !KnownModel(model) {
+		return fmt.Errorf("%q is not a pump model; the models are %s", model, strings.Join(Models, ", "))
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.model, p.expecting, p.xfer = model, 0, nil
+	p.note("now a " + model)
+	return nil
+}
+
+// SetReservoir fills (or drains) the reservoir to units.
+func (p *Pump) SetReservoir(units float64) error {
+	if units < 0 || units > 300 {
+		return fmt.Errorf("a reservoir holds 0 to 300 U, not %g", units)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reservoir = units
+	return nil
+}
+
+// SetBattery sets the battery's voltage: a fresh alkaline is about 1.5,
+// and a pump complains below about 1.2.
+func (p *Pump) SetBattery(volts float64) error {
+	if volts < 0 || volts > 2 {
+		return fmt.Errorf("a battery is 0 to 2 V, not %g", volts)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.battery = volts
+	return nil
 }
 
 // Delivered is every bolus the pump took, in order. A bolus Loop could not
@@ -131,6 +225,11 @@ func (p *Pump) Suspend(suspended bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.suspended = suspended
+	if suspended {
+		p.note("suspended at the pump")
+	} else {
+		p.note("resumed at the pump")
+	}
 }
 
 // InsulinBitPackingScale is how a dose is packed for this model: 40ths of
@@ -173,9 +272,18 @@ func (p *Pump) Receive(packet []byte) []byte {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	p.lastAsked = p.now()
+	if p.unreachable() {
+		// Nothing arrives, so nothing is answered and nothing is done.
+		p.unheard++
+		log.Debugf("pump; out of range, did not hear %s", messageName(m.Type))
+		return nil
+	}
+
 	silent := p.isSilent(m)
 	if silent {
 		log.Infof("pump; saying nothing to %s (%s)", messageName(m.Type), silenceName(p.silence))
+		p.note("said nothing to " + messageName(m.Type) + ": " + silenceName(p.silence))
 	}
 
 	if m.IsShort() {
@@ -286,9 +394,15 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		p.delivered = append(p.delivered, Bolus{Units: units, At: p.now()})
 		p.reservoir -= units
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
+		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
 	case MsgSuspendResume:
 		if len(m.Body) >= 2 {
 			p.suspended = m.Body[1] != 0
+			if p.suspended {
+				p.note("suspended by Loop")
+			} else {
+				p.note("resumed by Loop")
+			}
 		}
 	case MsgGetHistoryPage:
 		pageNum := 0
@@ -305,6 +419,7 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// data itself rather than an acknowledgement: the first frame.
 		p.xfer = &historyXfer{frames: framesFor(page)}
 		log.Infof("pump; handing over history page %d, %d events", pageNum, len(p.delivered))
+		p.note(fmt.Sprintf("handed over history page %d", pageNum))
 		return p.nextFrame()
 	}
 	return p.ack()
