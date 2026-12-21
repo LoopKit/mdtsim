@@ -124,11 +124,11 @@ func messageName(t byte) string {
 func silenceName(s Silence) string {
 	switch s {
 	case SilenceCommand:
-		return "the pump does not answer the bolus command, so the phone never sends the dose: certainly not delivered"
+		return "the pump does not acknowledge the first bolus packet (which carries no amount), so the phone never sends the amount: certainly not delivered"
 	case SilenceArguments:
-		return "the phone gets no acknowledgement of the dose, and the pump received and delivers it: uncertain to the phone, delivered"
+		return "the phone sends the amount and gets no acknowledgement; the pump received it and delivers: uncertain to the phone, delivered"
 	case SilenceLost:
-		return "the phone gets no acknowledgement of the dose, and the pump never received it: uncertain to the phone, not delivered"
+		return "the phone sends the amount and gets no acknowledgement; the pump never received it: uncertain to the phone, not delivered"
 	}
-	return "the pump acknowledges the dose and delivers it"
+	return "the pump acknowledges both bolus packets and delivers"
 }
