@@ -67,12 +67,12 @@ const indexHTML = `<!doctype html>
     <h2>The next bolus</h2>
     <div class="seg" id="silence">
       <button data-mode="none">Acknowledged</button>
-      <button data-mode="command">Command unanswered</button>
+      <button data-mode="command">First packet unacknowledged</button>
       <button data-mode="arguments">No ack, delivered</button>
       <button data-mode="lost">No ack, not delivered</button>
     </div>
     <p class="muted" id="silenceMeans"></p>
-    <p class="muted">A Medtronic bolus is two exchanges: a command the pump acknowledges, then the dose, which it acknowledges too. Uncertain delivery is the phone getting no acknowledgement of the dose. The pump may or may not have received it, so there are two cases: it did and delivers, or it did not and delivers nothing. With the command unanswered the phone never sends the dose, so it knows nothing was delivered. The choice stays until it is changed.</p>
+    <p class="muted">A Medtronic bolus is two packets from the phone: a first one that says a bolus is coming, with no amount in it, and a second that carries the amount. The pump acknowledges each. Uncertain delivery is the phone sending the amount and getting no acknowledgement: the pump may have received it and be delivering, or may never have received it. If the first packet goes unacknowledged the phone never sends the amount, so it knows nothing was delivered. The choice stays until it is changed.</p>
   </div>
 
   <div class="card">
