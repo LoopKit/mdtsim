@@ -13,7 +13,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	log "github.com/sirupsen/logrus"
 
@@ -89,6 +91,13 @@ func main() {
 	if err := rileylink.ServeGATT(server, *hci, id.Address); err != nil {
 		fatalf("could not serve the RileyLink: %s", err)
 	}
+
+	// ServeGATT returns once the adapter is open: gatt serves from its own
+	// goroutines, so returning from main here would end the simulator
+	// before Bluetooth had powered on. Stay until told to stop.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	log.Infof("stopping on %s", <-stop)
 }
 
 // parseSerial reads the pump ID the way Loop takes it: six hex digits,
