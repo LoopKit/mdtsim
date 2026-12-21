@@ -119,11 +119,15 @@ It shows the reservoir and battery, when the phone last asked the pump for
 anything, every bolus the pump took (heard or not), and what happened
 lately. It changes three things:
 
-- **What the next bolus meets**: answered, refused (`command`), taken and
-  unheard (`arguments`), or lost on the air (`lost`). The last two look the
-  same to Loop, an uncertain bolus, and differ in whether insulin moved:
-  after `lost` nothing is delivered and nothing is in history. The choice
-  stays until it is changed.
+- **What the next bolus meets.** A bolus is two exchanges: a command the
+  pump acknowledges, then the dose, which it acknowledges too. Uncertain
+  delivery is the phone getting no acknowledgement of the dose, and the pump
+  may or may not have received it, so there are two cases: `arguments` (the
+  pump received the dose and delivers it) and `lost` (it never received it,
+  so nothing is delivered and nothing is in history). Loop sees the same
+  thing in both. With `command` the pump does not answer the command, the
+  phone never sends the dose, and it knows nothing was delivered. The
+  choice stays until it is changed.
 - **The range between the RileyLink and the pump**: out of range, the pump
   hears nothing, so it neither answers nor acts. The phone keeps its
   Bluetooth link to the RileyLink, which is what a pump left in another

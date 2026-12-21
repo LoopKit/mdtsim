@@ -66,13 +66,13 @@ const indexHTML = `<!doctype html>
   <div class="card">
     <h2>The next bolus</h2>
     <div class="seg" id="silence">
-      <button data-mode="none">Answered</button>
-      <button data-mode="command">Refused</button>
-      <button data-mode="arguments">Taken, unheard</button>
-      <button data-mode="lost">Lost on the air</button>
+      <button data-mode="none">Acknowledged</button>
+      <button data-mode="command">Command unanswered</button>
+      <button data-mode="arguments">No ack, delivered</button>
+      <button data-mode="lost">No ack, not delivered</button>
     </div>
     <p class="muted" id="silenceMeans"></p>
-    <p class="muted">Refused: Loop knows nothing was delivered. Taken, unheard: the pump delivers and Loop cannot tell. Lost on the air: Loop cannot tell, and nothing is delivered. The choice stays until it is changed.</p>
+    <p class="muted">A Medtronic bolus is two exchanges: a command the pump acknowledges, then the dose, which it acknowledges too. Uncertain delivery is the phone getting no acknowledgement of the dose. The pump may or may not have received it, so there are two cases: it did and delivers, or it did not and delivers nothing. With the command unanswered the phone never sends the dose, so it knows nothing was delivered. The choice stays until it is changed.</p>
   </div>
 
   <div class="card">
@@ -147,7 +147,7 @@ function show(s) {
   for (const b of document.querySelectorAll('#silence button')) {
     b.className = b.dataset.mode === s.silence ? (s.silence === 'none' ? 'active' : 'active bad') : '';
   }
-  text($('silenceMeans'), s.silence === 'none' ? '' : 'Now: ' + s.silenceMeans + '.');
+  text($('silenceMeans'), 'Now: ' + s.silenceMeans + '.');
 
   $('inRange').className = s.outOfRange ? '' : 'active';
   $('outRange').className = s.outOfRange && !s.outageEnds ? 'active bad' : '';

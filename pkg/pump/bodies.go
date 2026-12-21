@@ -118,14 +118,17 @@ func messageName(t byte) string {
 	return fmt.Sprintf("message %#x", t)
 }
 
+// silenceName says what a silence does, from the phone's side: an
+// uncertain delivery is one where the phone gets no acknowledgement of the
+// dose, and the two uncertain cases differ only in whether the pump got it.
 func silenceName(s Silence) string {
 	switch s {
 	case SilenceCommand:
-		return "ignoring the command, so the bolus is certainly not delivered"
+		return "the pump does not answer the bolus command, so the phone never sends the dose: certainly not delivered"
 	case SilenceArguments:
-		return "acked the command and ignoring the dose, so delivery is uncertain"
+		return "the phone gets no acknowledgement of the dose, and the pump received and delivers it: uncertain to the phone, delivered"
 	case SilenceLost:
-		return "acked the command and never heard the dose, so delivery is uncertain and nothing is delivered"
+		return "the phone gets no acknowledgement of the dose, and the pump never received it: uncertain to the phone, not delivered"
 	}
-	return "answering"
+	return "the pump acknowledges the dose and delivers it"
 }

@@ -27,13 +27,13 @@ const (
 	// Ignore the short message: Loop never gets as far as sending the
 	// dose, so the bolus is certainly not delivered.
 	SilenceCommand
-	// Ack the short message and ignore the arguments: the pump has been
-	// told a bolus is coming and said yes, and then Loop hears nothing
-	// about the dose itself. This is the uncertain case.
+	// Ack the short message, take the dose, and send no acknowledgement of
+	// it. Loop gets no ack for the dose, which is what makes a delivery
+	// uncertain; here the pump did receive it and delivers.
 	SilenceArguments
-	// Ack the short message and never hear the arguments, as when the dose
-	// is lost on the air. Loop sees exactly what it sees for
-	// SilenceArguments -- an uncertain bolus -- but no insulin moves and
+	// Ack the short message and never receive the dose, as when it is lost
+	// on the air. Loop sees exactly what it sees for SilenceArguments --
+	// no ack for the dose, an uncertain bolus -- but no insulin moves and
 	// nothing goes into history. It is the half of the uncertain case that
 	// history has to settle the other way.
 	SilenceLost
