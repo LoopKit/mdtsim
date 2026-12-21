@@ -29,6 +29,12 @@ const (
 	// told a bolus is coming and said yes, and then Loop hears nothing
 	// about the dose itself. This is the uncertain case.
 	SilenceArguments
+	// Ack the short message and never hear the arguments, as when the dose
+	// is lost on the air. Loop sees exactly what it sees for
+	// SilenceArguments -- an uncertain bolus -- but no insulin moves and
+	// nothing goes into history. It is the half of the uncertain case that
+	// history has to settle the other way.
+	SilenceLost
 )
 
 // Bolus is a dose the pump took.
@@ -180,6 +186,12 @@ func (p *Pump) Receive(packet []byte) []byte {
 		return p.receiveShort(m)
 	}
 
+	if silent && p.silence == SilenceLost {
+		// The dose never arrived, so there is nothing to act on. The
+		// command half stays open, as it does in a pump still waiting.
+		return nil
+	}
+
 	// The pump acts on arguments it has received whether or not its answer
 	// is heard. Dropping the packet before this point would make a silent
 	// arguments exchange look like nothing was delivered, which is the
@@ -204,7 +216,7 @@ func (p *Pump) isSilent(m Message) bool {
 		// arguments; the instruction stands until it gives up and asks
 		// for something else.
 		return m.IsShort()
-	case SilenceArguments:
+	case SilenceArguments, SilenceLost:
 		if m.IsShort() {
 			return false // ack the command half, as a real pump does
 		}

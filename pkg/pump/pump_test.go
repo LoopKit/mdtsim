@@ -146,6 +146,40 @@ func TestSilenceArgumentsIsTheUncertainCase(t *testing.T) {
 	}
 }
 
+// TestSilenceLostIsUncertainWithNothingDelivered: to Loop this is the same
+// as TestSilenceArgumentsIsTheUncertainCase -- the command half acked, the
+// dose unanswered -- but the pump never had the dose. History then has no
+// bolus in it, which is how a driver that trusts history learns to take the
+// dose back out.
+func TestSilenceLostIsUncertainWithNothingDelivered(t *testing.T) {
+	a := addr(t, "636781")
+	p := New(Config{Address: a, Model: "723", Reservoir: 100})
+	p.Silence(SilenceLost, MsgBolus)
+
+	if m, ok := replyTo(t, p, short(a, MsgBolus)); !ok || m.Type != MsgPumpAck {
+		t.Fatal("the command half must still be acked, or the failure is certain instead")
+	}
+	// Loop repeats the arguments before it gives up; none of them arrive.
+	for i := 0; i < 3; i++ {
+		if out := p.Receive(bolusArguments(a, 3.0, 40)); out != nil {
+			t.Errorf("the pump answered the arguments: %x", out)
+		}
+	}
+	if d := p.Delivered(); len(d) != 0 {
+		t.Errorf("delivered %v, expected nothing: the dose never reached the pump", d)
+	}
+
+	// Once it is answering again, the next bolus goes through normally.
+	p.Silence(SilenceNone, MsgBolus)
+	replyTo(t, p, short(a, MsgBolus))
+	if m, ok := replyTo(t, p, bolusArguments(a, 1.0, 40)); !ok || m.Type != MsgPumpAck {
+		t.Fatal("the pump did not ack a bolus after the silence was lifted")
+	}
+	if d := p.Delivered(); len(d) != 1 || d[0].Units != 1.0 {
+		t.Errorf("delivered %v, expected only the 1 U sent after the silence", d)
+	}
+}
+
 // TestSilenceCommandIsTheCertainCase: nothing answers the command half, so
 // Loop never sends the dose and no insulin moves.
 func TestSilenceCommandIsTheCertainCase(t *testing.T) {

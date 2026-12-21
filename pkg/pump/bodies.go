@@ -124,6 +124,8 @@ func silenceName(s Silence) string {
 		return "ignoring the command, so the bolus is certainly not delivered"
 	case SilenceArguments:
 		return "acked the command and ignoring the dose, so delivery is uncertain"
+	case SilenceLost:
+		return "acked the command and never heard the dose, so delivery is uncertain and nothing is delivered"
 	}
 	return "answering"
 }
