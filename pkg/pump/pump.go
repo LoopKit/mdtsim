@@ -350,6 +350,16 @@ func (p *Pump) receiveShort(m Message) []byte {
 	case MsgReadFirmwareVersion:
 		return p.reply(MsgReadFirmwareVersion, firmwareBody())
 
+	// Setup asks whether the pump already has a radio partner, and offers
+	// to pair one if not. The simulator says it has, so setup goes
+	// straight on: it broadcasts nothing for a partner to listen to.
+	case MsgReadOtherDevicesStatus:
+		return p.reply(MsgReadOtherDevicesStatus, otherDevicesStatusBody())
+	case MsgReadOtherDevicesIDs:
+		return p.reply(MsgReadOtherDevicesIDs, otherDevicesIDsBody())
+	case MsgReadRemoteControlIDs:
+		return p.reply(MsgReadRemoteControlIDs, remoteControlIDsBody())
+
 	// An acknowledgement from the phone, which during a history read is
 	// how it asks for the frame after the one it just got. At any other
 	// time there is nothing to say back.
@@ -359,7 +369,10 @@ func (p *Pump) receiveShort(m Message) []byte {
 	// Commands: the pump acks and waits for the arguments.
 	case MsgPowerOn, MsgBolus, MsgButtonPress, MsgSuspendResume,
 		MsgSelectBasalProfile, MsgChangeTempBasal, MsgChangeTime,
-		MsgGetHistoryPage:
+		MsgGetHistoryPage,
+		MsgSetBasalProfileStandard, MsgSetBasalProfileA, MsgSetBasalProfileB,
+		MsgSetMaxBolus, MsgSetMaxBasalRate,
+		MsgSetRemoteControlID, MsgSetRemoteControlEnabled:
 		p.expecting = m.Type
 		return p.ack()
 	}
@@ -403,6 +416,14 @@ func (p *Pump) receiveArguments(m Message) []byte {
 			} else {
 				p.note("resumed by Loop")
 			}
+		}
+	case MsgSetBasalProfileStandard, MsgSetBasalProfileA, MsgSetBasalProfileB:
+		// A schedule comes in numbered frames, each acked, and only the
+		// first follows a command. The top bit marks the last one.
+		if len(m.Body) > 0 && m.Body[0]&0x80 == 0 {
+			p.expecting = m.Type
+		} else {
+			p.note("basal schedule written by Loop")
 		}
 	case MsgGetHistoryPage:
 		pageNum := 0
