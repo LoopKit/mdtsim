@@ -45,6 +45,19 @@ const (
 	MsgReadPumpStatus         = 0xce
 	MsgReadCurrentGlucosePage = 0xcd
 	MsgGetGlucosePage         = 0x9a
+
+	// What Loop's pump setup sends beyond the above: it checks the radio
+	// options and writes the basal schedule and delivery limits.
+	MsgSetBasalProfileA        = 0x30
+	MsgSetBasalProfileB        = 0x31
+	MsgSetMaxBolus             = 0x41
+	MsgSetRemoteControlID      = 0x51
+	MsgSetRemoteControlEnabled = 0x57
+	MsgSetMaxBasalRate         = 0x6e
+	MsgSetBasalProfileStandard = 0x6f
+	MsgReadRemoteControlIDs    = 0x76
+	MsgReadOtherDevicesIDs     = 0xf0
+	MsgReadOtherDevicesStatus  = 0xf3
 )
 
 // bodyLong is the length of a Carelink long body; every read response and

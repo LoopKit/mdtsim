@@ -65,6 +65,25 @@ func firmwareBody() []byte {
 	return append([]byte{byte(len(s))}, []byte(s)...)
 }
 
+// otherDevicesStatusBody says the pump's radio partner option is on
+// (ReadOtherDevicesStatusMessageBody reads byte 1).
+func otherDevicesStatusBody() []byte {
+	return []byte{1, 1}
+}
+
+// otherDevicesIDsBody lists one partner: a count in byte 1, then each ID
+// as four bytes starting at byte 3 (ReadOtherDevicesIDsMessageBody).
+func otherDevicesIDsBody() []byte {
+	return []byte{6, 1, 0, 0x01, 0x02, 0x03, 0x04}
+}
+
+// remoteControlIDsBody lists one remote, 999999: six digits from byte 1,
+// each with the 0x10 bit set to say it is in use
+// (ReadRemoteControlIDsMessageBody).
+func remoteControlIDsBody() []byte {
+	return []byte{0, 0x19, 0x19, 0x19, 0x19, 0x19, 0x19}
+}
+
 // decodeBolus reads the dose out of a bolus command's arguments, the
 // inverse of BolusCarelinkMessageBody: a length byte then that many bytes
 // of strokes, which are 40ths of a unit on the x23 and later and 10ths
@@ -114,6 +133,22 @@ func messageName(t byte) string {
 		return "readSettings"
 	case MsgGetHistoryPage:
 		return "getHistoryPage"
+	case MsgSetBasalProfileStandard, MsgSetBasalProfileA, MsgSetBasalProfileB:
+		return "setBasalProfile"
+	case MsgSetMaxBolus:
+		return "setMaxBolus"
+	case MsgSetMaxBasalRate:
+		return "setMaxBasalRate"
+	case MsgSetRemoteControlID:
+		return "setRemoteControlID"
+	case MsgSetRemoteControlEnabled:
+		return "setRemoteControlEnabled"
+	case MsgReadRemoteControlIDs:
+		return "readRemoteControlIDs"
+	case MsgReadOtherDevicesIDs:
+		return "readOtherDevicesIDs"
+	case MsgReadOtherDevicesStatus:
+		return "readOtherDevicesStatus"
 	}
 	return fmt.Sprintf("message %#x", t)
 }
