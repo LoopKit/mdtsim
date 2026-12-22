@@ -48,9 +48,12 @@ delivered, which is the opposite of what makes it hazardous.
   x23 on, 10ths before), history pages, and the silence controls above.
 - `pkg/rileylink` — the simulated RileyLink, taken from
   [LoopKit/pod#39](https://github.com/LoopKit/pod/pull/39) with its radio
-  interface renamed from `Pod` to `Device`. **This copy is temporary**: it
-  belongs in a package both simulators import, and the rename goes back
-  upstream when that happens.
+  interface renamed from `Pod` to `Device`, and its BLE transport resized
+  for a Medtronic packet. **This copy is temporary**: it belongs in a
+  package both simulators import, and the rename goes back upstream when
+  that happens.
+- `main.go` — the command: a pump, a RileyLink around it, and the
+  RileyLink served over Bluetooth.
 
 ## History pages
 
@@ -71,15 +74,43 @@ tests (`pkg/pump/testdata`), not against this simulator's arithmetic, and
 the bolus reader in the tests is anchored on a record out of one of them
 before it is trusted to check what the encoder writes.
 
+## Running it
+
+The Bluetooth transport needs a Linux adapter, so this runs on a Pi, not on
+a Mac:
+
+```
+go build && ./mdtsim -serial 636781 -model 723
+```
+
+Loop then finds `:: Fake RileyLink NN ::` in its RileyLink list, and the
+pump is added with the serial given here. The RileyLink keeps its address
+and name in `rileylink.toml`, so the phone sees the same one at every
+start.
+
+To make a bolus uncertain, arm it before the phone asks for anything:
+
+```
+./mdtsim -serial 636781 -silence arguments
+```
+
+The pump then acknowledges the bolus command, takes the dose, and says
+nothing about it — and the dose is in the next history page, where a
+driver that trusts history will find it.
+
+**Which adapter matters.** A history frame is 108 bytes on the air, so the
+phone writes 122 bytes to ask for one and reads 111 back, and neither a
+long write nor a long read can be relied on through `paypal/gatt`: the link
+needs an ATT MTU of 125. A phone asks for that much only of a Bluetooth 4.2
+or later radio, so name a dongle with `-hci` rather than use a Pi 3B's own
+4.1 radio. The simulator says so at connect time instead of leaving it to
+be discovered when a page read is cut short.
+
 ## Still to do
 
-- **The BLE transport.** `pkg/rileylink`'s GATT server is Linux-only and
-  stays in LoopKit/pod#39 for now, so nothing here yet advertises to a
-  phone. Its `largestResponse` is also sized for an Eros packet; a
-  Medtronic response body is 65 bytes, so a message is 70 and its packet
-  about 106, and that constant has to grow before Loop can read one — a
-  history frame is exactly that size, so this is the first thing the
-  transport will hit.
+- **A way to arm the silence while it runs.** `-silence` arms the next
+  bolus at startup, which is enough for one end-to-end test but means a
+  restart for the next; the pod simulator has a control API for this.
 - Temp basal and settings reads.
 - More history event types. Only the normal bolus is written. An event
   type the simulator fills in wrongly is worse than one it does not offer,

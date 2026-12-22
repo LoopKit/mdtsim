@@ -158,3 +158,59 @@ func TestPacketFramingIsStable(t *testing.T) {
 		t.Errorf("ack framing is %s", got)
 	}
 }
+
+// TestHistoryFitsTheLink measures what a BLE link to the simulated
+// RileyLink actually has to carry, which is what the sizes in
+// pkg/rileylink are checked against before the phone is allowed to talk
+// over it. A history frame is the longest thing either side sends, so the
+// constants are checked here against real frames rather than against the
+// arithmetic that produced them: getting this wrong does not fail at
+// connect time, it fails the first time Loop reads a page.
+func TestHistoryFitsTheLink(t *testing.T) {
+	a := addr(t, "636781")
+	p := New(Config{Address: a, Model: "723", Reservoir: 100})
+	fw := rileylink.NewFirmware(p)
+
+	// A bolus, so the page has an event in it, and then the whole page.
+	fw.Handle(sendAndListen(short(a, MsgBolus), 100))
+	fw.Handle(sendAndListen(bolusArguments(a, 1.5, 40), 100))
+	fw.Handle(sendAndListen(short(a, MsgGetHistoryPage), 100))
+
+	write := sendAndListen(arguments(a, MsgGetHistoryPage, []byte{0x01, 0x00}), 100)
+	rsp := fw.Handle(write)
+	frames := 0
+	for {
+		m, code := heard(t, rsp)
+		if code != codeSuccess || m.Type != MsgGetHistoryPage {
+			t.Fatalf("frame %d came back as %#x / %#x", frames+1, code, m.Type)
+		}
+		frames++
+
+		// The packet is what the phone reads, after the response code,
+		// RSSI and counter in front of it.
+		if got := len(rsp) - 3; got != rileylink.LongestPacket {
+			t.Errorf("frame %d is %d bytes on the air; LongestPacket says %d", frames, got, rileylink.LongestPacket)
+		}
+		if len(rsp) > rileylink.LargestResponse {
+			t.Errorf("frame %d makes the phone read %d bytes, past LargestResponse (%d)", frames, len(rsp), rileylink.LargestResponse)
+		}
+		if len(write) > rileylink.LargestWrite {
+			t.Errorf("asking for frame %d makes the phone write %d bytes, past LargestWrite (%d)", frames, len(write), rileylink.LargestWrite)
+		}
+		if m.Body[0]&0x80 != 0 {
+			break
+		}
+		write = sendAndListen(short(a, MsgPumpAck), 100)
+		rsp = fw.Handle(write)
+	}
+	if frames != frameCount {
+		t.Errorf("the page came over in %d frames, expected %d", frames, frameCount)
+	}
+
+	// The MTU the transport asks the phone for has to cover both
+	// directions, and nothing here may exceed it.
+	if rileylink.NeededMTU < rileylink.LargestResponse+1 || rileylink.NeededMTU < rileylink.LargestWrite+3 {
+		t.Errorf("NeededMTU (%d) does not carry a %d-byte read and a %d-byte write",
+			rileylink.NeededMTU, rileylink.LargestResponse, rileylink.LargestWrite)
+	}
+}

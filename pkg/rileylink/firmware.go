@@ -52,6 +52,11 @@ const (
 // byte/2 - 73: 66 reads as -40 dBm, a pump close by.
 const rssiByte = 66
 
+// sendAndListenParams is the length of a SendAndListen's parameters, before
+// the packet itself: sendChannel(1) repeatCount(1) delay(2)
+// listenChannel(1) timeoutMS(4) retryCount(1) preambleExtension(2).
+const sendAndListenParams = 1 + 1 + 2 + 1 + 4 + 1 + 2
+
 // Device is the radio's far end: it takes a packet and gives back the reply
 // it would transmit, or nil for none.
 type Device interface {
@@ -111,10 +116,9 @@ func (f *Firmware) Handle(write []byte) []byte {
 	return []byte{codeUnknownCommand}
 }
 
-// sendAndListen: sendChannel(1) repeatCount(1) delay(2) listenChannel(1)
-// timeoutMS(4) retryCount(1) preambleExtension(2) packet.
+// sendAndListen: the parameters above, then the packet.
 func (f *Firmware) sendAndListen(p []byte) []byte {
-	const header = 1 + 1 + 2 + 1 + 4 + 1 + 2
+	const header = sendAndListenParams
 	if len(p) <= header {
 		return []byte{codeInvalidParam}
 	}
