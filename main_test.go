@@ -60,13 +60,13 @@ func TestParseSilence(t *testing.T) {
 		{"argument", pump.SilenceNone, false},
 		{"uncertain", pump.SilenceNone, false},
 	} {
-		got, err := parseSilence(c.in)
+		got, err := pump.ParseSilence(c.in)
 		if c.ok != (err == nil) {
-			t.Errorf("parseSilence(%q) gave %v, %v", c.in, got, err)
+			t.Errorf("pump.ParseSilence(%q) gave %v, %v", c.in, got, err)
 			continue
 		}
 		if c.ok && got != c.want {
-			t.Errorf("parseSilence(%q) is %v, expected %v", c.in, got, c.want)
+			t.Errorf("pump.ParseSilence(%q) is %v, expected %v", c.in, got, c.want)
 		}
 	}
 }
