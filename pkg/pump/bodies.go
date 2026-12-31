@@ -17,19 +17,20 @@ func modelBody(model string) []byte {
 }
 
 // statusBody is ReadPumpStatusMessageBody: bolusing at 2, suspended at 3.
-func statusBody(bolusing, suspended bool) []byte {
+// MinimedKit does not read readiness, at 1.
+func statusBody(readiness byte, bolusing, suspended bool) []byte {
 	flag := func(v bool) byte {
 		if v {
 			return 1
 		}
 		return 0
 	}
-	return []byte{0x03, 0x03, flag(bolusing), flag(suspended)}
+	return []byte{0x03, readiness, flag(bolusing), flag(suspended)}
 }
 
 // reservoirBody is ReadRemainingInsulinMessageBody, which reads the
-// strokes remaining as a big-endian pair at 1..3 for the x23 and later,
-// and at 2..3 for older pumps, divided by the model's pulses per unit.
+// strokes remaining as a big-endian pair at 3..4 for the x23 and later,
+// and at 1..2 for older pumps, divided by the model's pulses per unit.
 func reservoirBody(units float64, model string) []byte {
 	pulses := 20
 	if generation(model) >= 23 {
@@ -37,7 +38,7 @@ func reservoirBody(units float64, model string) []byte {
 	}
 	strokes := int(math.Round(units * float64(pulses)))
 	if generation(model) >= 23 {
-		return []byte{0x05, byte(strokes >> 8), byte(strokes), byte(strokes >> 8), byte(strokes)}
+		return []byte{0x04, 0, 0, byte(strokes >> 8), byte(strokes)}
 	}
 	return []byte{0x02, byte(strokes >> 8), byte(strokes)}
 }

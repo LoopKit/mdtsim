@@ -86,14 +86,22 @@ These replies match a real 523, tested on the bench on 2026-12-31
 | Again, after that bolus is over, with no other message in between | acknowledges | **delivered a second time** |
 | Again, after another message, such as a status read | says nothing | none |
 | Over the maximum bolus | `maxSettingExceeded` | none |
-| Reservoir at 0 U | `commandRefused` | none |
+| Reservoir reading 0 U | acknowledges | delivered |
+| Rewound and not primed | `commandRefused` | none |
 
 A bolus goes into history when it is finished, with the time it started.
 
-The 523 that refused at 0 U had also not been primed since its battery
-change, so which of the two it objected to is not known. It also sometimes
-answered a new dose with `bolusInProgress` while idle, some seconds after a
-repeated 0.025 U dose, and delivered nothing. The simulator does not do that.
+A message on the pump's screen, such as low reservoir, makes it refuse to
+suspend with `bolusInProgress` until it is cleared, though it still takes a
+dose. No reply was found that says a message is waiting.
+
+The second byte of the pump's status says whether it is ready: 1 after a
+rewind and 3 once primed. The 523 also read 2 in between, while it was being
+loaded and primed; the simulator goes straight from 1 to 3.
+
+The 523 also sometimes answered a new dose with `bolusInProgress` while idle,
+some seconds after a repeated 0.025 U dose, and delivered nothing. The
+simulator does not do that.
 
 ## Running it
 
@@ -170,7 +178,8 @@ curl -s -XPOST rpi:8081/outage  -d '{"seconds":300}'        # out of range for f
 curl -s -XPOST rpi:8081/pump    -d '{"model":"522","reservoir":80,"battery":1.25,"suspended":true}'
 ```
 
-`/pump` takes any of its four fields and leaves the rest alone. Every POST
+`primed` (false after a rewind) and `message` (one waits to be cleared) work
+the same way. `/pump` takes any of its fields and leaves the rest alone. Every POST
 answers with the status that results, and a request with a bad value
 changes nothing. The API has no password: run it on a bench network.
 

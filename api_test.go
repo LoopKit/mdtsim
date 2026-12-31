@@ -16,6 +16,8 @@ type status struct {
 	Reservoir  float64  `json:"reservoir"`
 	Battery    float64  `json:"battery"`
 	Suspended  bool     `json:"suspended"`
+	Primed     bool     `json:"primed"`
+	Message    bool     `json:"message"`
 	Silence    string   `json:"silence"`
 	OutOfRange bool     `json:"outOfRange"`
 	OutageEnds *string  `json:"outageEnds"`
@@ -138,5 +140,18 @@ func TestPageAndNotFound(t *testing.T) {
 	}
 	if code, _, _ := call("GET", "/nothing", ""); code != 404 {
 		t.Fatalf("/nothing: %d, expected 404", code)
+	}
+}
+
+func TestPrimedAndMessage(t *testing.T) {
+	_, call := testAPI(t)
+	if code, s, _ := call("GET", "/status", ""); code != 200 || !s.Primed || s.Message {
+		t.Fatalf("starts as %d %+v, expected primed with no message", code, s)
+	}
+	if code, s, _ := call("POST", "/pump", `{"primed":false,"message":true}`); code != 200 || s.Primed || !s.Message {
+		t.Errorf("answered %d %+v", code, s)
+	}
+	if code, s, _ := call("POST", "/pump", `{"primed":true}`); code != 200 || !s.Primed || !s.Message {
+		t.Errorf("answered %d %+v", code, s)
 	}
 }

@@ -28,12 +28,10 @@ func bolusDuration(units float64) time.Duration {
 func (p *Pump) bolusing() bool { return p.now().Before(p.bolusUntil) }
 
 // refusal is the error code that answers a dose, or 0 if the pump takes it.
-// A suspended pump takes it.
+// A suspended pump takes it, and so does one whose reservoir reads 0 U.
 func (p *Pump) refusal(units float64) byte {
 	switch {
-	case p.reservoir <= 0:
-		// The 523 read 0 U and had not been primed since its battery
-		// change; which of the two it objected to is not known.
+	case p.unprimed:
 		return errCommandRefused
 	case p.bolusing():
 		return errBolusInProgress
@@ -41,6 +39,46 @@ func (p *Pump) refusal(units float64) byte {
 		return errMaxSettingExceeded
 	}
 	return 0
+}
+
+// What the pump's status says about a rewind. A 523 also read 2 between
+// these two, while it was being loaded and primed.
+const (
+	statusRewound = 1
+	statusReady   = 3
+)
+
+func (p *Pump) readiness() byte {
+	if p.unprimed {
+		return statusRewound
+	}
+	return statusReady
+}
+
+// Rewind leaves the pump refusing doses until Prime.
+func (p *Pump) Rewind() { p.setUnprimed(true, "rewound") }
+
+// Prime makes a rewound pump ready again.
+func (p *Pump) Prime() { p.setUnprimed(false, "primed") }
+
+func (p *Pump) setUnprimed(unprimed bool, note string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.unprimed = unprimed
+	p.note(note)
+}
+
+// SetMessage puts up a message such as low reservoir, or clears it. Until it
+// is cleared the pump takes a dose but refuses to suspend.
+func (p *Pump) SetMessage(waiting bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.message = waiting
+	if waiting {
+		p.note("a message waits to be cleared")
+	} else {
+		p.note("the message was cleared")
+	}
 }
 
 func errorName(code byte) string {

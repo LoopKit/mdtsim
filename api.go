@@ -19,7 +19,8 @@ import (
 //	                       {"seconds":300}        the same, for a while
 //	                       {"on":false}           back in range
 //	POST /pump             {"model":"522","reservoir":80,"battery":1.25,
-//	                        "suspended":true}     any of these; the rest stay
+//	                        "suspended":true,"primed":false,
+//	                        "message":true}       any of these; the rest stay
 //
 // Every POST answers with the status that results.
 func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
@@ -100,13 +101,13 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 
 	post("/pump", func(body map[string]json.RawMessage) error {
 		if len(body) == 0 {
-			return errorf("give at least one of model, reservoir, battery and suspended")
+			return errorf("give at least one of model, reservoir, battery, suspended, primed and message")
 		}
 		for name := range body {
 			switch name {
-			case "model", "reservoir", "battery", "suspended":
+			case "model", "reservoir", "battery", "suspended", "primed", "message":
 			default:
-				return errorf("%q is not model, reservoir, battery or suspended", name)
+				return errorf("%q is not model, reservoir, battery, suspended, primed or message", name)
 			}
 		}
 		// Read everything before changing anything, so a bad value
@@ -115,9 +116,11 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 			model              string
 			reservoir, battery float64
 			suspended          bool
+			primed, message    bool
 		)
 		for name, into := range map[string]interface{}{
 			"model": &model, "reservoir": &reservoir, "battery": &battery, "suspended": &suspended,
+			"primed": &primed, "message": &message,
 		} {
 			if _, ok := body[name]; ok {
 				if err := field(body, name, into); err != nil {
@@ -152,6 +155,16 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 		}
 		if _, ok := body["suspended"]; ok {
 			p.Suspend(suspended)
+		}
+		if _, ok := body["primed"]; ok {
+			if primed {
+				p.Prime()
+			} else {
+				p.Rewind()
+			}
+		}
+		if _, ok := body["message"]; ok {
+			p.SetMessage(message)
 		}
 		return nil
 	})

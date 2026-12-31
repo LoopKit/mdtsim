@@ -54,6 +54,8 @@ type Pump struct {
 	awakeUntil time.Time
 
 	suspended bool
+	unprimed  bool    // rewound, and not primed since
+	message   bool    // a message, such as low reservoir, waits to be cleared
 	reservoir float64 // units left
 	maxBolus  float64 // the largest dose it accepts, in units
 	battery   float64 // volts
@@ -347,7 +349,7 @@ func (p *Pump) receiveShort(m Message) []byte {
 	case MsgGetPumpModel:
 		return p.reply(MsgGetPumpModel, modelBody(p.model))
 	case MsgReadPumpStatus:
-		return p.reply(MsgReadPumpStatus, statusBody(p.bolusing(), p.suspended))
+		return p.reply(MsgReadPumpStatus, statusBody(p.readiness(), p.bolusing(), p.suspended))
 	case MsgReadRemainingInsulin:
 		return p.reply(MsgReadRemainingInsulin, reservoirBody(p.reservoir, p.model))
 	case MsgGetBattery:
@@ -420,7 +422,7 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// arguments exchange is uncertain and not a refusal.
 		p.delivered = append(p.delivered, Bolus{Units: units, At: p.now()})
 		p.bolusUntil = p.now().Add(bolusDuration(units))
-		p.reservoir -= units
+		p.reservoir = max(0, p.reservoir-units)
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
 	case MsgSetMaxBolus:
@@ -430,6 +432,10 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		}
 	case MsgSuspendResume:
 		if len(m.Body) >= 2 {
+			if p.message && m.Body[1] != 0 {
+				p.note("refused to suspend: a message waits to be cleared")
+				return p.errorResponse(errBolusInProgress)
+			}
 			p.suspended = m.Body[1] != 0
 			if p.suspended {
 				p.note("suspended by Loop")

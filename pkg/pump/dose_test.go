@@ -1,6 +1,7 @@
 package pump
 
 import (
+	"bytes"
 	"testing"
 	"time"
 )
@@ -88,11 +89,59 @@ func TestADoseOverTheMaximumIsRefused(t *testing.T) {
 	expectDelivered(t, p, 1)
 }
 
-func TestAnEmptyPumpRefuses(t *testing.T) {
-	p, a, _ := dosePump(t, 0)
+func TestAnUnprimedPumpRefuses(t *testing.T) {
+	p, a, _ := dosePump(t, 176)
+	p.Rewind()
+	if m, _ := replyTo(t, p, short(a, MsgReadPumpStatus)); m.Body[1] != 1 {
+		t.Errorf("a rewound pump reads %d, expected 1", m.Body[1])
+	}
 	p.Receive(short(a, MsgBolus))
 	expect(t, p, a, 0.1, errCommandRefused)
 	expectDelivered(t, p, 0)
+
+	p.Prime()
+	if m, _ := replyTo(t, p, short(a, MsgReadPumpStatus)); m.Body[1] != 3 {
+		t.Errorf("a primed pump reads %d, expected 3", m.Body[1])
+	}
+	p.Receive(short(a, MsgBolus))
+	expect(t, p, a, 0.1, 0)
+}
+
+func TestAPumpReadingZeroStillDelivers(t *testing.T) {
+	p, a, _ := dosePump(t, 0)
+	p.Receive(short(a, MsgBolus))
+	expect(t, p, a, 0.3, 0)
+	expectDelivered(t, p, 1)
+	if got := p.State().Reservoir; got != 0 {
+		t.Errorf("the reservoir reads %g U, expected 0", got)
+	}
+}
+
+func TestAWaitingMessageBlocksSuspendOnly(t *testing.T) {
+	p, a, _ := dosePump(t, 0)
+	suspend := func() Message {
+		p.Receive(short(a, MsgSuspendResume))
+		m, _ := replyTo(t, p, arguments(a, MsgSuspendResume, []byte{1, 1}))
+		return m
+	}
+	p.SetMessage(true)
+	if m := suspend(); m.Type != MsgErrorResponse || m.Body[0] != errBolusInProgress || p.State().Suspended {
+		t.Errorf("suspend was answered with %#x %x", m.Type, m.Body[:1])
+	}
+	p.Receive(short(a, MsgBolus))
+	expect(t, p, a, 0.1, 0)
+
+	p.SetMessage(false)
+	if m := suspend(); m.Type != MsgPumpAck || !p.State().Suspended {
+		t.Error("the pump did not suspend once the message was cleared")
+	}
+}
+
+// The reply a 523 gave at 54.2 U.
+func TestReservoirMatchesARealReply(t *testing.T) {
+	if got := reservoirBody(54.2, "523"); !bytes.Equal(got, []byte{4, 0, 0, 0x08, 0x78}) {
+		t.Errorf("54.2 U is sent as %x", got)
+	}
 }
 
 func TestASuspendedPumpTakesADose(t *testing.T) {
