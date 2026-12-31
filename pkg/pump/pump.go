@@ -54,11 +54,13 @@ type Pump struct {
 	awakeUntil time.Time
 
 	suspended bool
-	bolusing  bool
 	reservoir float64 // units left
+	maxBolus  float64 // the largest dose it accepts, in units
 	battery   float64 // volts
 
 	delivered []Bolus
+	// bolusUntil is when the dose being delivered is all in.
+	bolusUntil time.Time
 
 	// silence applies to the next command of silenceType, once.
 	silence     Silence
@@ -110,6 +112,7 @@ func New(c Config) *Pump {
 		address:   c.Address,
 		model:     c.Model,
 		reservoir: c.Reservoir,
+		maxBolus:  maxBolusLimit,
 		battery:   1.45,
 		now:       time.Now,
 	}
@@ -335,12 +338,16 @@ func (p *Pump) isSilent(m Message) bool {
 
 // receiveShort answers a read, or the command half of a two-part command.
 func (p *Pump) receiveShort(m Message) []byte {
+	if p.expecting == MsgBolus {
+		// Any other message closes a bolus command to repeats of its dose.
+		p.expecting = 0
+	}
 	switch m.Type {
 	// Reads: the pump answers with the data itself.
 	case MsgGetPumpModel:
 		return p.reply(MsgGetPumpModel, modelBody(p.model))
 	case MsgReadPumpStatus:
-		return p.reply(MsgReadPumpStatus, statusBody(p.bolusing, p.suspended))
+		return p.reply(MsgReadPumpStatus, statusBody(p.bolusing(), p.suspended))
 	case MsgReadRemainingInsulin:
 		return p.reply(MsgReadRemainingInsulin, reservoirBody(p.reservoir, p.model))
 	case MsgGetBattery:
@@ -400,14 +407,27 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		p.awakeUntil = p.now().Add(time.Duration(minutes) * time.Minute)
 	case MsgBolus:
 		units := decodeBolus(m.Body, p.model)
+		// The command stays open, so a repeat of the dose is a dose again.
+		p.expecting = MsgBolus
+		if code := p.refusal(units); code != 0 {
+			log.Infof("pump; refusing %.3f U with %#x", units, code)
+			p.note(fmt.Sprintf("refused a bolus of %.3f U: %s", units, errorName(code)))
+			return p.errorResponse(code)
+		}
 		// The pump takes the dose the moment it has the arguments --
 		// before it answers. Loop hearing the answer or not makes no
 		// difference to the insulin, which is why an unanswered
 		// arguments exchange is uncertain and not a refusal.
 		p.delivered = append(p.delivered, Bolus{Units: units, At: p.now()})
+		p.bolusUntil = p.now().Add(bolusDuration(units))
 		p.reservoir -= units
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
+	case MsgSetMaxBolus:
+		if units, ok := decodeMaxBolus(m.Body); ok {
+			p.maxBolus = units
+			p.note(fmt.Sprintf("maximum bolus set to %g U", units))
+		}
 	case MsgSuspendResume:
 		if len(m.Body) >= 2 {
 			p.suspended = m.Body[1] != 0

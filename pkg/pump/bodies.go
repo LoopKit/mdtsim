@@ -103,6 +103,23 @@ func decodeBolus(body []byte, model string) float64 {
 	return float64(strokes) / float64(insulinBitPackingScale(model))
 }
 
+// decodeMaxBolus reads the inverse of ChangeMaxBolusMessageBody: a length
+// byte, then that many bytes of 10ths of a unit.
+func decodeMaxBolus(body []byte) (float64, bool) {
+	if len(body) < 2 {
+		return 0, false
+	}
+	n := int(body[0])
+	if n < 1 || n > 2 || len(body) < 1+n {
+		return 0, false
+	}
+	tenths := 0
+	for _, b := range body[1 : 1+n] {
+		tenths = tenths<<8 | int(b)
+	}
+	return float64(tenths) / 10, true
+}
+
 func messageName(t byte) string {
 	switch t {
 	case MsgPumpAck:

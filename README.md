@@ -74,6 +74,27 @@ tests (`pkg/pump/testdata`), not against this simulator's arithmetic, and
 the bolus reader in the tests is anchored on a record out of one of them
 before it is trusted to check what the encoder writes.
 
+## How the pump answers a dose
+
+These replies match a real 523, tested on the bench on 2026-12-31
+(`pkg/pump/dose.go`). Other models have not been checked.
+
+| The dose arrives | The pump | Insulin |
+|---|---|---|
+| Idle, or suspended | acknowledges | delivered |
+| While a bolus is running | `bolusInProgress` | none |
+| Again, after that bolus is over, with no other message in between | acknowledges | **delivered a second time** |
+| Again, after another message, such as a status read | says nothing | none |
+| Over the maximum bolus | `maxSettingExceeded` | none |
+| Reservoir at 0 U | `commandRefused` | none |
+
+A bolus goes into history when it is finished, with the time it started.
+
+The 523 that refused at 0 U had also not been primed since its battery
+change, so which of the two it objected to is not known. It also sometimes
+answered a new dose with `bolusInProgress` while idle, some seconds after a
+repeated 0.025 U dose, and delivered nothing. The simulator does not do that.
+
 ## Running it
 
 The Bluetooth transport needs a Linux adapter, so this runs on a Pi, not on
