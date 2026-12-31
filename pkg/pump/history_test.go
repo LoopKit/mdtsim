@@ -220,12 +220,14 @@ func TestReadsAHistoryPageThroughTheRileyLink(t *testing.T) {
 	a := addr(t, "636781")
 	p := New(Config{Address: a, Model: "723", Reservoir: 100})
 	at := time.Date(2026, time.December, 15, 14, 7, 42, 0, time.UTC)
-	p.SetClock(func() time.Time { return at })
+	now := at
+	p.SetClock(func() time.Time { return now })
 	fw := rileylink.NewFirmware(p)
 
 	// One bolus, delivered normally.
 	heard(t, fw.Handle(sendAndListen(short(a, MsgBolus), 100)))
 	heard(t, fw.Handle(sendAndListen(bolusArguments(a, 2.65, 40), 100)))
+	now = at.Add(bolusDuration(2.65))
 
 	page, _, ok := readHistoryPage(t, fw, a, 0)
 	if !ok {
@@ -258,7 +260,8 @@ func TestAnUncertainBolusIsInHistory(t *testing.T) {
 	a := addr(t, "636781")
 	p := New(Config{Address: a, Model: "723", Reservoir: 100})
 	at := time.Date(2026, time.December, 15, 14, 7, 42, 0, time.UTC)
-	p.SetClock(func() time.Time { return at })
+	now := at
+	p.SetClock(func() time.Time { return now })
 	fw := rileylink.NewFirmware(p)
 
 	p.Silence(SilenceArguments, MsgBolus)
@@ -269,7 +272,8 @@ func TestAnUncertainBolusIsInHistory(t *testing.T) {
 		t.Fatalf("the arguments came back as %#x, expected a receive timeout", code)
 	}
 
-	// Loop knows nothing. The pump knows, and says so when asked.
+	// Loop knows nothing. The pump knows, and says so once the bolus is in.
+	now = at.Add(bolusDuration(3))
 	page, _, ok := readHistoryPage(t, fw, a, 0)
 	if !ok {
 		t.Fatal("page 0 was refused")

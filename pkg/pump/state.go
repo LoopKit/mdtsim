@@ -77,6 +77,8 @@ type State struct {
 	Reservoir float64 `json:"reservoir"`
 	Battery   float64 `json:"battery"`
 	Suspended bool    `json:"suspended"`
+	Primed    bool    `json:"primed"`
+	Message   bool    `json:"message"`
 
 	// Silence is what happens to the next bolus: none, command, arguments
 	// or lost. SilenceMeans says it in words.
@@ -113,6 +115,8 @@ func (p *Pump) State() State {
 		Reservoir:    p.reservoir,
 		Battery:      p.battery,
 		Suspended:    p.suspended,
+		Primed:       !p.unprimed,
+		Message:      p.message,
 		Silence:      p.silence.String(),
 		SilenceMeans: silenceName(p.silence),
 		OutOfRange:   p.unreachable(),

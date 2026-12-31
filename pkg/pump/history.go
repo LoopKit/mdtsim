@@ -28,7 +28,12 @@ const (
 const evBolusNormal = 0x01
 
 // Pump error codes (PumpErrorCode.swift).
-const errPageDoesNotExist = 0x0d
+const (
+	errCommandRefused     = 0x08
+	errMaxSettingExceeded = 0x09
+	errBolusInProgress    = 0x0c
+	errPageDoesNotExist   = 0x0d
+)
 
 // historyXfer is a page being handed over, a frame at a time.
 type historyXfer struct {
@@ -138,6 +143,10 @@ func (p *Pump) historyPage(pageNum int) ([]byte, bool) {
 	}
 	events := make([][]byte, 0, len(p.delivered))
 	for _, b := range p.delivered {
+		if p.now().Before(b.At.Add(bolusDuration(b.Units))) {
+			// A real pump records a bolus once it is all in.
+			continue
+		}
 		events = append(events, bolusEvent(b.Units, b.Units, b.At, p.model))
 	}
 	return buildPage(events), true
