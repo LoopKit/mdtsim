@@ -29,9 +29,10 @@ const evBolusNormal = 0x01
 
 // Pump error codes (PumpErrorCode.swift).
 const (
+	errAlarmActive        = 0x07
 	errCommandRefused     = 0x08
 	errMaxSettingExceeded = 0x09
-	errBolusInProgress    = 0x0c
+	errPumpBusy           = 0x0c
 	errPageDoesNotExist   = 0x0d
 )
 
@@ -86,8 +87,14 @@ func bolusEvent(programmed, delivered float64, at time.Time, model string) []byt
 			0, // duration
 		}
 	}
-	return append(e, encodeTimestamp(at)...)
+	stamp := encodeTimestamp(at)
+	stamp[3] |= sentByRadio
+	return append(e, stamp...)
 }
+
+// sentByRadio marks the day of an event the pump was told to do, rather
+// than one programmed with its own buttons.
+const sentByRadio = 0x40
 
 // largerModel reports whether this model uses the 13-byte bolus record
 // rather than the 9-byte one (PumpModel.larger).
@@ -143,11 +150,11 @@ func (p *Pump) historyPage(pageNum int) ([]byte, bool) {
 	}
 	events := make([][]byte, 0, len(p.delivered))
 	for _, b := range p.delivered {
-		if p.now().Before(b.At.Add(bolusDuration(b.Units))) {
+		if p.now().Before(b.done) {
 			// A real pump records a bolus once it is all in.
 			continue
 		}
-		events = append(events, bolusEvent(b.Units, b.Units, b.At, p.model))
+		events = append(events, bolusEvent(b.Programmed, b.Units, b.At, p.model))
 	}
 	return buildPage(events), true
 }

@@ -125,6 +125,9 @@ func TestBolusRecordRoundTrip(t *testing.T) {
 		if r.programmed != tc.units || r.delivered != tc.units {
 			t.Errorf("%s: %g U reads back as %g programmed, %g delivered", tc.model, tc.units, r.programmed, r.delivered)
 		}
+		if !r.remote {
+			t.Errorf("%s: the record does not say the bolus was sent by radio", tc.model)
+		}
 		if !r.at.Equal(at) {
 			t.Errorf("%s: %s reads back as %s", tc.model, at, r.at)
 		}
@@ -227,7 +230,7 @@ func TestReadsAHistoryPageThroughTheRileyLink(t *testing.T) {
 	// One bolus, delivered normally.
 	heard(t, fw.Handle(sendAndListen(short(a, MsgBolus), 100)))
 	heard(t, fw.Handle(sendAndListen(bolusArguments(a, 2.65, 40), 100)))
-	now = at.Add(bolusDuration(2.65))
+	now = at.Add(bolusDuration(2.65, "723"))
 
 	page, _, ok := readHistoryPage(t, fw, a, 0)
 	if !ok {
@@ -273,7 +276,7 @@ func TestAnUncertainBolusIsInHistory(t *testing.T) {
 	}
 
 	// Loop knows nothing. The pump knows, and says so once the bolus is in.
-	now = at.Add(bolusDuration(3))
+	now = at.Add(bolusDuration(3, "723"))
 	page, _, ok := readHistoryPage(t, fw, a, 0)
 	if !ok {
 		t.Fatal("page 0 was refused")

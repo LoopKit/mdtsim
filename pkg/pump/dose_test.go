@@ -45,9 +45,9 @@ func TestARepeatDuringABolusIsRefused(t *testing.T) {
 	p.Receive(short(a, MsgBolus))
 	expect(t, p, a, 0.5, 0)
 	wait(800 * time.Millisecond)
-	expect(t, p, a, 0.5, errBolusInProgress)
+	expect(t, p, a, 0.5, errPumpBusy)
 	p.Receive(short(a, MsgBolus))
-	expect(t, p, a, 0.1, errBolusInProgress)
+	expect(t, p, a, 0.1, errPumpBusy)
 	expectDelivered(t, p, 1)
 }
 
@@ -125,7 +125,7 @@ func TestAWaitingMessageBlocksSuspendOnly(t *testing.T) {
 		return m
 	}
 	p.SetMessage(true)
-	if m := suspend(); m.Type != MsgErrorResponse || m.Body[0] != errBolusInProgress || p.State().Suspended {
+	if m := suspend(); m.Type != MsgErrorResponse || m.Body[0] != errPumpBusy || p.State().Suspended {
 		t.Errorf("suspend was answered with %#x %x", m.Type, m.Body[:1])
 	}
 	p.Receive(short(a, MsgBolus))
@@ -137,10 +137,43 @@ func TestAWaitingMessageBlocksSuspendOnly(t *testing.T) {
 	}
 }
 
-// The reply a 523 gave at 54.2 U.
+// The replies a 523 gave at 54.2 U and a 522 at 32.5 U.
 func TestReservoirMatchesARealReply(t *testing.T) {
 	if got := reservoirBody(54.2, "523"); !bytes.Equal(got, []byte{4, 0, 0, 0x08, 0x78}) {
 		t.Errorf("54.2 U is sent as %x", got)
+	}
+	if got := reservoirBody(32.5, "522"); !bytes.Equal(got, []byte{2, 0x01, 0x45}) {
+		t.Errorf("32.5 U is sent as %x", got)
+	}
+}
+
+// The times are those of MinimedKit's PumpModel.bolusDeliveryTime. The
+// simulator is up to a stroke quicker, as its first one is immediate.
+func TestBolusSpeed(t *testing.T) {
+	for _, c := range []struct {
+		model string
+		units float64
+		want  time.Duration
+	}{
+		{"522", 0.5, 20 * time.Second},
+		{"522", 10, 400 * time.Second},
+		{"523", 0.5, 40 * time.Second},
+		{"523", 2, 80 * time.Second},
+		{"523", 7.5, 300 * time.Second},
+		{"523", 10, 300 * time.Second},
+		{"523", 25, 300 * time.Second},
+	} {
+		got := bolusDuration(c.units, c.model)
+		if got > c.want || got < c.want-2*time.Second {
+			t.Errorf("%g U takes a %s %s, expected about %s", c.units, c.model, got, c.want)
+		}
+		if in := deliveredAfter(got, c.units, c.model); in < c.units-0.051 || in > c.units {
+			t.Errorf("a %s has given %g of %g U at the end", c.model, in, c.units)
+		}
+	}
+	// 10 U starts at double speed, until the extra 2.5 U is in.
+	if in := deliveredAfter(time.Minute, 10, "523"); in != 3 {
+		t.Errorf("a 523 has given %g of 10 U after a minute, expected 3", in)
 	}
 }
 

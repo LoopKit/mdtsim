@@ -79,6 +79,9 @@ type State struct {
 	Suspended bool    `json:"suspended"`
 	Primed    bool    `json:"primed"`
 	Message   bool    `json:"message"`
+	// Screen is what is open on the pump: home, status, menu or message.
+	Screen         string `json:"screen"`
+	EmptyReservoir bool   `json:"emptyReservoir"` // the alarm is active
 
 	// Silence is what happens to the next bolus: none, command, arguments
 	// or lost. SilenceMeans says it in words.
@@ -110,20 +113,22 @@ func (p *Pump) State() State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := State{
-		Serial:       fmt.Sprintf("%X", p.address[:]),
-		Model:        p.model,
-		Reservoir:    p.reservoir,
-		Battery:      p.battery,
-		Suspended:    p.suspended,
-		Primed:       !p.unprimed,
-		Message:      p.message,
-		Silence:      p.silence.String(),
-		SilenceMeans: silenceName(p.silence),
-		OutOfRange:   p.unreachable(),
-		Unheard:      p.unheard,
-		Delivered:    append([]Bolus{}, p.delivered...),
-		Events:       append([]Event{}, p.events...),
-		Now:          p.now(),
+		Serial:         fmt.Sprintf("%X", p.address[:]),
+		Model:          p.model,
+		Reservoir:      p.reservoir,
+		Battery:        p.battery,
+		Suspended:      p.suspended,
+		Primed:         !p.unprimed,
+		Message:        p.message,
+		Screen:         p.open().String(),
+		EmptyReservoir: p.alarm == alarmEmptyReservoir,
+		Silence:        p.silence.String(),
+		SilenceMeans:   silenceName(p.silence),
+		OutOfRange:     p.unreachable(),
+		Unheard:        p.unheard,
+		Delivered:      append([]Bolus{}, p.delivered...),
+		Events:         append([]Event{}, p.events...),
+		Now:            p.now(),
 	}
 	if !p.outageUntil.IsZero() {
 		t := p.outageUntil
