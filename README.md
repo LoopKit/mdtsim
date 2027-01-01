@@ -231,7 +231,10 @@ curl -s -XPOST rpi:8081/pump    -d '{"model":"522","reservoir":80,"battery":1.25
 
 `primed` (false after a rewind), `message` (one waits to be cleared) and
 `emptyReservoir` (the alarm is active) work the same way, and
-`/press -d '{"button":"esc"}'` (or `act`) presses a button on the pump. `/pump` takes any of its fields and leaves the rest alone. Every POST
+`/press -d '{"button":"esc"}'` (or `act`) presses a button on the pump.
+`/tempBasal -d '{"rate":0.5,"minutes":30}'` sets a temp basal as the pump's
+own buttons would, which history tells apart from one of Loop's; 0 minutes
+cancels. `/pump` takes any of its fields and leaves the rest alone. Every POST
 answers with the status that results, and a request with a bad value
 changes nothing. The API has no password: run it on a bench network.
 

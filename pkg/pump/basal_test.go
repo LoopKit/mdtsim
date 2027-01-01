@@ -179,15 +179,17 @@ func TestInsulinAddsUp(t *testing.T) {
 }
 
 // The end of a temp basal is that of a real 551, whose page is in
-// MinimedKit's HistoryPageTests.testTempBasalDecoding. Its temp basal was set
-// at the pump; this one comes by radio, which marks the day.
+// MinimedKit's HistoryPageTests.testTempBasalDecoding, like the temp basal
+// itself, which was set at the pump.
 func TestATempBasalRunsOutIntoTheSchedule(t *testing.T) {
 	at := time.Date(2016, time.April, 18, 13, 0, 20, 0, time.UTC)
-	p, a, set := basalPump(t, "551", at, 0, 1, 12, 0.25, 16, 0.35)
-	setTemp(t, p, a, 0.2, 1)
+	p, _, set := basalPump(t, "551", at, 0, 1, 12, 0.25, 16, 0.35)
+	if err := p.SetTempBasal(0.2, 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
 	set(at.Add(4 * time.Hour))
 	expectHistory(t, p,
-		"330854000d521000", "160154000d5210",
+		"330854000d121000", "160154000d1210",
 		"7b01541e0d1210180a00",
 		"7b024000101210200e00")
 }

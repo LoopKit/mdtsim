@@ -186,9 +186,31 @@ func (p *Pump) changeTempBasal(body []byte) []byte {
 		p.note("refused a temp basal: " + errorName(code))
 		return p.errorResponse(code)
 	}
-	strokes, halfHours := int(body[1])<<8|int(body[2]), body[3]
+	p.startTempBasal(int(body[1])<<8|int(body[2]), body[3], remoteStamp(p.now()))
+	if generation(p.model) >= 23 {
+		return nil
+	}
+	return p.ack()
+}
+
+// SetTempBasal sets a temp basal with the pump's own buttons, in steps of
+// half an hour, or cancels one with a length of zero.
+func (p *Pump) SetTempBasal(rate float64, length time.Duration) error {
+	halfHours := length / (30 * time.Minute)
+	if rate < 0 || rate > 35 || length%(30*time.Minute) != 0 || halfHours < 0 || halfHours > 48 {
+		return fmt.Errorf("a temp basal is 0 to 35 U/h in half hours up to 24 h, not %g U/h for %s", rate, length)
+	}
+	p.lock()
+	defer p.mu.Unlock()
+	if code := p.tempRefusal(); code != 0 {
+		return fmt.Errorf("no temp basal now: %s", errorName(code))
+	}
+	p.startTempBasal(int(rate*40+0.5), byte(halfHours), encodeTimestamp(p.now()))
+	return nil
+}
+
+func (p *Pump) startTempBasal(strokes int, halfHours byte, stamp []byte) {
 	now := p.now()
-	stamp := remoteStamp(now)
 	p.record(always(append(append([]byte{evTempBasal, byte(strokes)}, stamp...), byte(strokes>>8))))
 	p.record(always(append([]byte{evTempBasalDuration, halfHours}, stamp...)))
 	if halfHours == 0 {
@@ -200,10 +222,6 @@ func (p *Pump) changeTempBasal(body []byte) []byte {
 		p.temp = &tempBasal{float64(strokes) / 40, now.Add(length)}
 		p.note(fmt.Sprintf("temp basal of %g U/h for %s", p.temp.rate, length))
 	}
-	if generation(p.model) >= 23 {
-		return nil
-	}
-	return p.ack()
 }
 
 func (p *Pump) tempRefusal() byte {

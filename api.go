@@ -117,6 +117,17 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 		return nil
 	})
 
+	post("/tempBasal", func(body map[string]json.RawMessage) error {
+		var rate, minutes float64
+		if err := field(body, "rate", &rate); err != nil {
+			return err
+		}
+		if err := field(body, "minutes", &minutes); err != nil {
+			return err
+		}
+		return p.SetTempBasal(rate, time.Duration(minutes*float64(time.Minute)))
+	})
+
 	post("/pump", func(body map[string]json.RawMessage) error {
 		if len(body) == 0 {
 			return errorf("give at least one of model, reservoir, battery, suspended, primed, message and emptyReservoir")
