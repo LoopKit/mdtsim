@@ -80,10 +80,10 @@ func (p *Pump) stopBolus() {
 		return
 	}
 	b := &p.delivered[len(p.delivered)-1]
-	b.Units = deliveredAfter(p.now().Sub(b.At), b.Programmed, p.model)
-	p.reservoir += max(0, p.drawn-b.Units)
+	p.deliverBolus(p.now())
+	b.Units = p.drawn
 	p.bolusUntil = p.now()
-	b.done = p.bolusUntil
+	p.closeBolus()
 	p.note(fmt.Sprintf("the bolus stopped at %.3f of %.3f U", b.Units, b.Programmed))
 }
 
@@ -120,20 +120,43 @@ func (p *Pump) readiness() byte {
 }
 
 // Rewind leaves the pump refusing doses until Prime.
-func (p *Pump) Rewind() { p.setUnprimed(true, "rewound") }
-
-// Prime makes a rewound pump ready again.
-func (p *Pump) Prime() { p.setUnprimed(false, "primed") }
-
-func (p *Pump) setUnprimed(unprimed bool, note string) {
-	p.mu.Lock()
+func (p *Pump) Rewind() {
+	p.lock()
 	defer p.mu.Unlock()
-	p.unprimed, p.unloaded = unprimed, false
-	p.note(note)
+	p.stopBolus()
+	p.temp, p.unprimed, p.unloaded = nil, true, false
+	p.record(always(append([]byte{evRewind, 0}, encodeTimestamp(p.now())...)))
+	p.note("rewound")
+}
+
+// What the 523 was primed with: the tubing by hand, then the cannula.
+const (
+	tubingPrime  = 2.1
+	cannulaPrime = 0.9
+)
+
+// Prime makes a rewound pump ready again. A real one takes about a minute
+// over it, and wrote the basal's start before the cannula's prime.
+func (p *Pump) Prime() {
+	p.lock()
+	defer p.mu.Unlock()
+	if !p.unprimed {
+		return
+	}
+	now := p.now()
+	p.unprimed, p.unloaded = false, false
+	p.totals.Prime += tubingPrime + cannulaPrime
+	p.draw(tubingPrime+cannulaPrime, now)
+	p.record(always(primeEvent(0, tubingPrime, now)))
+	p.recordSchedule(now)
+	p.record(always(primeEvent(cannulaPrime, cannulaPrime, now)))
+	p.note(fmt.Sprintf("primed with %g U", tubingPrime+cannulaPrime))
 }
 
 func errorName(code byte) string {
 	switch code {
+	case errAlarmActive:
+		return "an alarm is active"
 	case errCommandRefused:
 		return "command refused"
 	case errMaxSettingExceeded:

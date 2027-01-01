@@ -103,14 +103,21 @@ type State struct {
 	// Delivered is every bolus the pump took, including any Loop could
 	// not confirm. It is also what history hands over.
 	Delivered []Bolus `json:"delivered"`
-	Events    []Event `json:"events"`
+
+	// BasalRate is in units an hour; TempBasalEnds is set during a temp basal.
+	BasalRate     float64    `json:"basalRate"`
+	TempBasalEnds *time.Time `json:"tempBasalEnds,omitempty"`
+	// Totals is the insulin that has gone in, whatever Loop knows of it.
+	Totals Totals `json:"totals"`
+
+	Events []Event `json:"events"`
 
 	Now time.Time `json:"now"`
 }
 
 // State is a snapshot of the pump.
 func (p *Pump) State() State {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	s := State{
 		Serial:         fmt.Sprintf("%X", p.address[:]),
@@ -128,7 +135,13 @@ func (p *Pump) State() State {
 		Unheard:        p.unheard,
 		Delivered:      append([]Bolus{}, p.delivered...),
 		Events:         append([]Event{}, p.events...),
+		BasalRate:      p.basalRate(p.now()),
+		Totals:         p.totals,
 		Now:            p.now(),
+	}
+	if p.temp != nil {
+		t := p.temp.ends
+		s.TempBasalEnds = &t
 	}
 	if !p.outageUntil.IsZero() {
 		t := p.outageUntil

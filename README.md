@@ -106,6 +106,25 @@ The 523 also sometimes answered a new dose with `pumpBusy` while idle,
 some seconds after a repeated 0.025 U dose, and delivered nothing. The
 simulator does not do that.
 
+## Basal insulin and the reservoir
+
+The pump delivers the schedule Loop writes to it, and nothing before that.
+Insulin leaves the reservoir as it goes in, a bolus included. `totals` in
+`/status` is what really went in, whatever Loop knows of it.
+
+| | What the simulator does | From |
+|---|---|---|
+| Temp basal set or cancelled | carried out, and **not acknowledged**: Loop reads it back | a 523 |
+| Temp basal while suspended, during a bolus, or during an alarm | `commandRefused`, `pumpBusy`, error 7 | a 523 |
+| Basal during a bolus | goes on | a 523's reservoir |
+| History for temp basals, suspend, resume, rewind, prime, alarms and low reservoir | the same bytes, in the same order | a 523, and a 522 for suspend and resume |
+| A temp basal runs out | the scheduled basal's start is recorded at that second | a 551 |
+| Basal leaves in pulses of 0.025 U (0.05 U before the x23), each when it is due | a change of rate keeps the part of a pulse that was due | **guess** |
+| Suspend during a temp basal | ends it | **guess**, as Loop assumes |
+| The schedule changes during a temp basal | nothing recorded | **guess** |
+| An x22 and a temp basal | acknowledged, and refused when a 523 would | **guess** |
+| Rewind, then prime | 3 U primed and basal back at once; a real one took about a minute | simplified |
+
 ## When a screen is open on the pump
 
 Loop cancels a bolus by suspending the pump, and what is on the pump's screen
@@ -221,7 +240,7 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
 
 ## Still to do
 
-- Temp basal and settings reads.
+- Settings reads.
 - The Max Delivery alarm. A 522 raised it after about 21 U in 20 minutes: it
   stopped, answered as it does for an empty reservoir alarm, and 0x75 read
   `0133`. ESC then ACT cleared it, with no rewind needed.
@@ -229,9 +248,9 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
   one instead of the answer to its command.
 - Reply timing. A 523 answers in about 155 ms, but takes about 0.55 s to
   refuse a suspend, while the RileyLink is already sending it again.
-- More history event types. Only the normal bolus is written. An event
-  type the simulator fills in wrongly is worse than one it does not offer,
-  so the rest wait until there is something to check them against.
+- More history event types. An event type the simulator fills in wrongly is
+  worse than one it does not offer, so the rest wait until there is
+  something to check them against.
 
 ## Tests
 

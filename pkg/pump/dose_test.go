@@ -193,10 +193,12 @@ func TestABolusIsRecordedOnceItIsAllIn(t *testing.T) {
 	p.Receive(short(a, MsgBolus))
 	expect(t, p, a, 0.5, 0)
 	wait(20 * time.Second)
+	p.Tick()
 	if page, _ := p.historyPage(0); page[0] != 0 {
 		t.Error("a bolus still going is already in history")
 	}
 	wait(20 * time.Second)
+	p.Tick()
 	if page, _ := p.historyPage(0); page[0] != evBolusNormal {
 		t.Error("a finished bolus is not in history")
 	}

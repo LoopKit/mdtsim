@@ -21,11 +21,73 @@ const (
 	frameCount = pageSize / frameSize
 )
 
-// Event types, as recorded in a page (PumpEventType.swift). Only the bolus
-// is built here: it is what an uncertain delivery has to be reconciled
-// from, and an event type the simulator cannot fill in correctly is worse
-// than one it does not offer at all.
-const evBolusNormal = 0x01
+// Event types, as recorded in a page (PumpEventType.swift). Each is built
+// after a record from a real pump: an event type the simulator cannot fill in
+// correctly is worse than one it does not offer at all.
+const (
+	evBolusNormal       = 0x01
+	evPrime             = 0x03
+	evAlarm             = 0x06
+	evClearAlarm        = 0x0c
+	evTempBasalDuration = 0x16
+	evSuspend           = 0x1e
+	evResume            = 0x1f
+	evRewind            = 0x21
+	evTempBasal         = 0x33
+	evLowReservoir      = 0x34
+	evBasalStart        = 0x7b
+)
+
+// record is an event in the pump's memory, laid out for its model when read.
+type record func(model string) []byte
+
+func always(event []byte) record { return func(string) []byte { return event } }
+
+func (p *Pump) record(r record) { p.history = append(p.history, r) }
+
+func (p *Pump) recordSuspend(suspend, byRadio bool) {
+	kind, detail := byte(evResume), byte(0x20)
+	if suspend {
+		kind, detail = evSuspend, 0x01
+	}
+	if generation(p.model) < 23 {
+		detail = 0
+	}
+	stamp := encodeTimestamp(p.now())
+	if byRadio {
+		stamp = remoteStamp(p.now())
+	}
+	p.record(always(append([]byte{kind, detail}, stamp...)))
+}
+
+// recordSchedule writes down that the scheduled basal starts, which a pump
+// does from the x23 on.
+func (p *Pump) recordSchedule(at time.Time) {
+	i := p.scheduled(at)
+	if i < 0 || generation(p.model) < 23 {
+		return
+	}
+	s := p.schedule[i]
+	rate := int(s.rate*40 + 0.5)
+	event := append([]byte{evBasalStart, byte(i)}, encodeTimestamp(at)...)
+	p.record(always(append(event, byte(s.start/(30*time.Minute)), byte(rate), byte(rate>>8))))
+}
+
+// primeEvent has a programmed amount for the cannula and none for the tubing.
+func primeEvent(programmed, amount float64, at time.Time) []byte {
+	tenths := func(units float64) byte { return byte(units*10 + 0.5) }
+	stamp := encodeTimestamp(at)
+	if programmed == 0 {
+		stamp[2] |= 0x20
+	}
+	return append([]byte{evPrime, 0, tenths(programmed), 0, tenths(amount)}, stamp...)
+}
+
+func remoteStamp(t time.Time) []byte {
+	stamp := encodeTimestamp(t)
+	stamp[3] |= sentByRadio
+	return stamp
+}
 
 // Pump error codes (PumpErrorCode.swift).
 const (
@@ -87,9 +149,7 @@ func bolusEvent(programmed, delivered float64, at time.Time, model string) []byt
 			0, // duration
 		}
 	}
-	stamp := encodeTimestamp(at)
-	stamp[3] |= sentByRadio
-	return append(e, stamp...)
+	return append(e, remoteStamp(at)...)
 }
 
 // sentByRadio marks the day of an event the pump was told to do, rather
@@ -139,24 +199,24 @@ func framesFor(page []byte) [][]byte {
 	return out
 }
 
-// historyPage builds the page the pump would hand over for pageNum. Page 0
-// is the most recent; this simulator keeps everything it has done in that
-// one page and has no others, so any later page does not exist -- which is
-// how a real pump says "that is all", and how getHistoryEvents knows to
-// stop asking.
+// historyPage is the page for pageNum: 0 is the one being filled, and higher
+// numbers are older. A page that does not exist is how a real pump says "that
+// is all", and how getHistoryEvents knows to stop asking.
 func (p *Pump) historyPage(pageNum int) ([]byte, bool) {
-	if pageNum != 0 {
+	pages := [][][]byte{nil}
+	size := 0
+	for _, r := range p.history {
+		e := r(p.model)
+		if size += len(e); size > pageSize-2 {
+			pages, size = append(pages, nil), len(e)
+		}
+		last := len(pages) - 1
+		pages[last] = append(pages[last], e)
+	}
+	if pageNum < 0 || pageNum >= len(pages) {
 		return nil, false
 	}
-	events := make([][]byte, 0, len(p.delivered))
-	for _, b := range p.delivered {
-		if p.now().Before(b.done) {
-			// A real pump records a bolus once it is all in.
-			continue
-		}
-		events = append(events, bolusEvent(b.Programmed, b.Units, b.At, p.model))
-	}
-	return buildPage(events), true
+	return buildPage(pages[len(pages)-1-pageNum]), true
 }
 
 // errorResponse is the pump refusing, with a code (PumpErrorMessageBody).

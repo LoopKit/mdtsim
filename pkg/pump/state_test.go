@@ -140,6 +140,8 @@ func TestStateAndLimits(t *testing.T) {
 	p := New(Config{Address: a, Reservoir: 100})
 	p.Silence(SilenceArguments, MsgBolus)
 	bolus(t, p, a, 1, 40)
+	later := time.Now().Add(time.Minute)
+	p.now = func() time.Time { return later }
 
 	s := p.State()
 	if s.Serial != "636781" || s.Model != "723" || s.Reservoir != 99 || s.Silence != "arguments" {
