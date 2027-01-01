@@ -37,6 +37,7 @@ const (
 	MsgGetBattery             = 0x72
 	MsgReadRemainingInsulin   = 0x73
 	MsgReadFirmwareVersion    = 0x74
+	MsgReadErrorStatus        = 0x75
 	MsgGetHistoryPage         = 0x80
 	MsgGetPumpModel           = 0x8d
 	MsgReadTempBasal          = 0x98

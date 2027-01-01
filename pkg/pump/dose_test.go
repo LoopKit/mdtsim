@@ -45,9 +45,9 @@ func TestARepeatDuringABolusIsRefused(t *testing.T) {
 	p.Receive(short(a, MsgBolus))
 	expect(t, p, a, 0.5, 0)
 	wait(800 * time.Millisecond)
-	expect(t, p, a, 0.5, errBolusInProgress)
+	expect(t, p, a, 0.5, errPumpBusy)
 	p.Receive(short(a, MsgBolus))
-	expect(t, p, a, 0.1, errBolusInProgress)
+	expect(t, p, a, 0.1, errPumpBusy)
 	expectDelivered(t, p, 1)
 }
 
@@ -125,7 +125,7 @@ func TestAWaitingMessageBlocksSuspendOnly(t *testing.T) {
 		return m
 	}
 	p.SetMessage(true)
-	if m := suspend(); m.Type != MsgErrorResponse || m.Body[0] != errBolusInProgress || p.State().Suspended {
+	if m := suspend(); m.Type != MsgErrorResponse || m.Body[0] != errPumpBusy || p.State().Suspended {
 		t.Errorf("suspend was answered with %#x %x", m.Type, m.Body[:1])
 	}
 	p.Receive(short(a, MsgBolus))

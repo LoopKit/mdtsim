@@ -143,6 +143,23 @@ func TestPageAndNotFound(t *testing.T) {
 	}
 }
 
+func TestPress(t *testing.T) {
+	_, call := testAPI(t)
+	if code, _, body := call("POST", "/press", `{"button":"esc"}`); code != 200 || !strings.Contains(body, `"screen": "status"`) {
+		t.Errorf("answered %d %s", code, body)
+	}
+	if code, _, _ := call("POST", "/press", `{"button":"up"}`); code != 400 {
+		t.Errorf("an unknown button answered %d, expected 400", code)
+	}
+}
+
+func TestEmptyReservoir(t *testing.T) {
+	_, call := testAPI(t)
+	if code, s, body := call("POST", "/pump", `{"emptyReservoir":true}`); code != 200 || !s.Suspended || !strings.Contains(body, `"emptyReservoir": true`) {
+		t.Errorf("answered %d %s", code, body)
+	}
+}
+
 func TestPrimedAndMessage(t *testing.T) {
 	_, call := testAPI(t)
 	if code, s, _ := call("GET", "/status", ""); code != 200 || !s.Primed || s.Message {

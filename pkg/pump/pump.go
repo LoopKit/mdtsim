@@ -41,8 +41,9 @@ const (
 
 // Bolus is a dose the pump took.
 type Bolus struct {
-	Units float64   `json:"units"`
-	At    time.Time `json:"at"`
+	Units      float64   `json:"units"`      // what went in, less than programmed if it was stopped
+	Programmed float64   `json:"programmed"` // what was asked for
+	At         time.Time `json:"at"`
 }
 
 // Pump is a Medtronic pump on the air.
@@ -55,14 +56,22 @@ type Pump struct {
 
 	suspended bool
 	unprimed  bool    // rewound, and not primed since
+	unloaded  bool    // had an empty reservoir alarm, and not rewound since
+	alarm     byte    // the alarm that is active, or 0
 	message   bool    // a message, such as low reservoir, waits to be cleared
 	reservoir float64 // units left
+	drawn     float64 // units the latest bolus took from the reservoir
 	maxBolus  float64 // the largest dose it accepts, in units
 	battery   float64 // volts
 
 	delivered []Bolus
 	// bolusUntil is when the dose being delivered is all in.
 	bolusUntil time.Time
+
+	screen     screen
+	menuDepth  int
+	escPressed bool // ESC was pressed while the message showed
+	lastPress  time.Time
 
 	// silence applies to the next command of silenceType, once.
 	silence     Silence
@@ -231,6 +240,7 @@ func (p *Pump) Suspend(suspended bool) {
 	defer p.mu.Unlock()
 	p.suspended = suspended
 	if suspended {
+		p.stopBolus()
 		p.note("suspended at the pump")
 	} else {
 		p.note("resumed at the pump")
@@ -350,6 +360,8 @@ func (p *Pump) receiveShort(m Message) []byte {
 		return p.reply(MsgGetPumpModel, modelBody(p.model))
 	case MsgReadPumpStatus:
 		return p.reply(MsgReadPumpStatus, statusBody(p.readiness(), p.bolusing(), p.suspended))
+	case MsgReadErrorStatus:
+		return p.reply(MsgReadErrorStatus, p.errorStatusBody())
 	case MsgReadRemainingInsulin:
 		return p.reply(MsgReadRemainingInsulin, reservoirBody(p.reservoir, p.model))
 	case MsgGetBattery:
@@ -420,9 +432,9 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// before it answers. Loop hearing the answer or not makes no
 		// difference to the insulin, which is why an unanswered
 		// arguments exchange is uncertain and not a refusal.
-		p.delivered = append(p.delivered, Bolus{Units: units, At: p.now()})
+		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now()})
 		p.bolusUntil = p.now().Add(bolusDuration(units))
-		p.reservoir = max(0, p.reservoir-units)
+		p.draw(units)
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
 	case MsgSetMaxBolus:
@@ -432,16 +444,16 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		}
 	case MsgSuspendResume:
 		if len(m.Body) >= 2 {
-			if p.message && m.Body[1] != 0 {
-				p.note("refused to suspend: a message waits to be cleared")
-				return p.errorResponse(errBolusInProgress)
-			}
-			p.suspended = m.Body[1] != 0
-			if p.suspended {
-				p.note("suspended by Loop")
-			} else {
-				p.note("resumed by Loop")
-			}
+			return p.suspendResume(m.Body[1] != 0)
+		}
+	case MsgButtonPress:
+		if len(m.Body) >= 2 {
+			p.press(m.Body[1])
+		}
+	case MsgChangeTempBasal:
+		if p.alarm != 0 {
+			p.note("refused a temp basal: an alarm is active")
+			return p.errorResponse(errAlarmActive)
 		}
 	case MsgSetBasalProfileStandard, MsgSetBasalProfileA, MsgSetBasalProfileB:
 		// A schedule comes in numbered frames, each acked, and only the

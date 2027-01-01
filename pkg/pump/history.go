@@ -29,9 +29,10 @@ const evBolusNormal = 0x01
 
 // Pump error codes (PumpErrorCode.swift).
 const (
+	errAlarmActive        = 0x07
 	errCommandRefused     = 0x08
 	errMaxSettingExceeded = 0x09
-	errBolusInProgress    = 0x0c
+	errPumpBusy           = 0x0c
 	errPageDoesNotExist   = 0x0d
 )
 
@@ -147,7 +148,7 @@ func (p *Pump) historyPage(pageNum int) ([]byte, bool) {
 			// A real pump records a bolus once it is all in.
 			continue
 		}
-		events = append(events, bolusEvent(b.Units, b.Units, b.At, p.model))
+		events = append(events, bolusEvent(b.Programmed, b.Units, b.At, p.model))
 	}
 	return buildPage(events), true
 }

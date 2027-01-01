@@ -20,7 +20,9 @@ import (
 //	                       {"on":false}           back in range
 //	POST /pump             {"model":"522","reservoir":80,"battery":1.25,
 //	                        "suspended":true,"primed":false,
-//	                        "message":true}       any of these; the rest stay
+//	                        "message":true,
+//	                        "emptyReservoir":true}  any of these; the rest stay
+//	POST /press            {"button":"esc"}       or act, on the pump itself
 //
 // Every POST answers with the status that results.
 func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
@@ -99,15 +101,31 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 		return nil
 	})
 
+	post("/press", func(body map[string]json.RawMessage) error {
+		var button string
+		if err := field(body, "button", &button); err != nil {
+			return err
+		}
+		switch button {
+		case "esc":
+			p.Press(pump.ButtonESC)
+		case "act":
+			p.Press(pump.ButtonACT)
+		default:
+			return errorf("%q is not esc or act", button)
+		}
+		return nil
+	})
+
 	post("/pump", func(body map[string]json.RawMessage) error {
 		if len(body) == 0 {
-			return errorf("give at least one of model, reservoir, battery, suspended, primed and message")
+			return errorf("give at least one of model, reservoir, battery, suspended, primed, message and emptyReservoir")
 		}
 		for name := range body {
 			switch name {
-			case "model", "reservoir", "battery", "suspended", "primed", "message":
+			case "model", "reservoir", "battery", "suspended", "primed", "message", "emptyReservoir":
 			default:
-				return errorf("%q is not model, reservoir, battery, suspended, primed or message", name)
+				return errorf("%q is not model, reservoir, battery, suspended, primed, message or emptyReservoir", name)
 			}
 		}
 		// Read everything before changing anything, so a bad value
@@ -117,10 +135,11 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 			reservoir, battery float64
 			suspended          bool
 			primed, message    bool
+			emptyReservoir     bool
 		)
 		for name, into := range map[string]interface{}{
 			"model": &model, "reservoir": &reservoir, "battery": &battery, "suspended": &suspended,
-			"primed": &primed, "message": &message,
+			"primed": &primed, "message": &message, "emptyReservoir": &emptyReservoir,
 		} {
 			if _, ok := body[name]; ok {
 				if err := field(body, name, into); err != nil {
@@ -165,6 +184,9 @@ func apiHandler(p *pump.Pump, rileyLink func() string) http.Handler {
 		}
 		if _, ok := body["message"]; ok {
 			p.SetMessage(message)
+		}
+		if _, ok := body["emptyReservoir"]; ok {
+			p.SetEmptyReservoir(emptyReservoir)
 		}
 		return nil
 	})

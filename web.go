@@ -98,7 +98,12 @@ const indexHTML = `<!doctype html>
     </div>
     <div class="seg" style="margin-top:12px">
       <button id="suspend">Suspend at the pump</button>
+      <button id="esc">Press ESC</button>
+      <button id="act">Press ACT</button>
+      <button id="message">Show a message</button>
+      <button id="empty">Empty reservoir alarm</button>
     </div>
+    <p class="muted" id="screen"></p>
     <p class="muted">Loop reads the model when the pump is added and keeps it: after changing the model, delete the pump in Loop and add it again.</p>
     <p class="err" id="err"></p>
   </div>
@@ -158,6 +163,9 @@ function show(s) {
 
   text($('suspend'), s.suspended ? 'Resume at the pump' : 'Suspend at the pump');
   $('suspend').dataset.next = s.suspended ? '0' : '1';
+  text($('screen'), 'On the screen: ' + s.screen + '.' + (s.message ? ' A message waits to be cleared.' : ''));
+  text($('empty'), s.emptyReservoir ? 'Clear the alarm' : 'Empty reservoir alarm');
+  $('empty').dataset.next = s.emptyReservoir ? '0' : '1';
 
   if (!filled) {
     $('modelSel').replaceChildren(...s.models.map(m => { const o = document.createElement('option'); o.textContent = m; return o; }));
@@ -186,6 +194,10 @@ $('inRange').onclick = () => send('/outage', { on: false });
 $('outRange').onclick = () => send('/outage', { on: true });
 $('outFor').onclick = () => send('/outage', { seconds: Number($('outMin').value) * 60 });
 $('suspend').onclick = () => send('/pump', { suspended: $('suspend').dataset.next === '1' });
+$('esc').onclick = () => send('/press', { button: 'esc' });
+$('act').onclick = () => send('/press', { button: 'act' });
+$('message').onclick = () => send('/pump', { message: true });
+$('empty').onclick = () => send('/pump', { emptyReservoir: $('empty').dataset.next === '1' });
 $('applyPump').onclick = () => send('/pump', { model: $('modelSel').value, reservoir: Number($('resIn').value), battery: Number($('batIn').value) });
 poll(); setInterval(poll, 2000);
 </script>

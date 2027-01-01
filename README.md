@@ -82,26 +82,50 @@ These replies match a real 523, tested on the bench on 2026-12-31
 | The dose arrives | The pump | Insulin |
 |---|---|---|
 | Idle, or suspended | acknowledges | delivered |
-| While a bolus is running | `bolusInProgress` | none |
+| While a bolus is running | `pumpBusy` | none |
 | Again, after that bolus is over, with no other message in between | acknowledges | **delivered a second time** |
 | Again, after another message, such as a status read | says nothing | none |
 | Over the maximum bolus | `maxSettingExceeded` | none |
 | Reservoir reading 0 U | acknowledges | delivered |
 | Rewound and not primed | `commandRefused` | none |
 
-A bolus goes into history when it is finished, with the time it started.
-
-A message on the pump's screen, such as low reservoir, makes it refuse to
-suspend with `bolusInProgress` until it is cleared, though it still takes a
-dose. No reply was found that says a message is waiting.
+A bolus goes into history when it is finished, with the time it started. One
+that was stopped is recorded with what went in.
 
 The second byte of the pump's status says whether it is ready: 1 after a
 rewind and 3 once primed. The 523 also read 2 in between, while it was being
 loaded and primed; the simulator goes straight from 1 to 3.
 
-The 523 also sometimes answered a new dose with `bolusInProgress` while idle,
+The 523 also sometimes answered a new dose with `pumpBusy` while idle,
 some seconds after a repeated 0.025 U dose, and delivered nothing. The
 simulator does not do that.
+
+## When a screen is open on the pump
+
+Loop cancels a bolus by suspending the pump, and what is on the pump's screen
+decides whether that works. This also matches the 523, tested on 2026-12-31
+and 2027-01-01 (`pkg/pump/screen.go`).
+
+| On the screen | Suspend | Resume | Bolus |
+|---|---|---|---|
+| Home, or the normal bolus screen | works | works | works |
+| Status, a menu or a message | `pumpBusy` (0x0c) | **acknowledged, but stays suspended** | works |
+| Empty reservoir alarm | error 7 | error 7 | `commandRefused` |
+
+Resume was tried on the 523 only with the status screen open, and a bolus
+only with the status screen or a message.
+
+- **Buttons**: Loop can press them by radio, and a tester can with `/press`.
+  ESC opens the status screen from home, and goes back one level from
+  anywhere else. ACT opens a menu. The simulator never delivers anything
+  from a menu, which a real pump can.
+- **Low reservoir message**: it comes up at 20, 10 and 0 U. During a bolus
+  it waits behind the bolus screen until ESC is pressed. ESC then ACT clears
+  it; ESC alone does not. It leaves the screen 30 seconds after the last
+  button press, but still waits to be cleared. No reply says it is waiting.
+- **Empty reservoir alarm**: raised with `/pump`. Delivery stops and the
+  pump reports itself suspended. Message 0x75 reads `013e` until the alarm
+  is cleared, and the pump must then be rewound and primed.
 
 ## Running it
 
@@ -178,8 +202,9 @@ curl -s -XPOST rpi:8081/outage  -d '{"seconds":300}'        # out of range for f
 curl -s -XPOST rpi:8081/pump    -d '{"model":"522","reservoir":80,"battery":1.25,"suspended":true}'
 ```
 
-`primed` (false after a rewind) and `message` (one waits to be cleared) work
-the same way. `/pump` takes any of its fields and leaves the rest alone. Every POST
+`primed` (false after a rewind), `message` (one waits to be cleared) and
+`emptyReservoir` (the alarm is active) work the same way, and
+`/press -d '{"button":"esc"}'` (or `act`) presses a button on the pump. `/pump` takes any of its fields and leaves the rest alone. Every POST
 answers with the status that results, and a request with a bad value
 changes nothing. The API has no password: run it on a bench network.
 
@@ -189,6 +214,10 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
 ## Still to do
 
 - Temp basal and settings reads.
+- The alerts a 523 broadcasts while a message or alarm waits. Loop can hear
+  one instead of the answer to its command.
+- Reply timing. A 523 answers in about 155 ms, but takes about 0.55 s to
+  refuse a suspend, while the RileyLink is already sending it again.
 - More history event types. Only the normal bolus is written. An event
   type the simulator fills in wrongly is worse than one it does not offer,
   so the rest wait until there is something to check them against.
