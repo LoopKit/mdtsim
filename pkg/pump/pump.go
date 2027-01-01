@@ -433,7 +433,7 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// difference to the insulin, which is why an unanswered
 		// arguments exchange is uncertain and not a refusal.
 		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now()})
-		p.bolusUntil = p.now().Add(bolusDuration(units))
+		p.bolusUntil = p.now().Add(bolusDuration(units, p.model))
 		p.draw(units)
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))

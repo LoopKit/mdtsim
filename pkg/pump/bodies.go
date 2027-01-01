@@ -29,14 +29,10 @@ func statusBody(readiness byte, bolusing, suspended bool) []byte {
 }
 
 // reservoirBody is ReadRemainingInsulinMessageBody, which reads the
-// strokes remaining as a big-endian pair at 3..4 for the x23 and later,
-// and at 1..2 for older pumps, divided by the model's pulses per unit.
+// units remaining as a big-endian pair, in 40ths at 3..4 for the x23 and
+// later, and in 10ths at 1..2 for older pumps.
 func reservoirBody(units float64, model string) []byte {
-	pulses := 20
-	if generation(model) >= 23 {
-		pulses = 40
-	}
-	strokes := int(math.Round(units * float64(pulses)))
+	strokes := int(math.Round(units * float64(insulinBitPackingScale(model))))
 	if generation(model) >= 23 {
 		return []byte{0x04, 0, 0, byte(strokes >> 8), byte(strokes)}
 	}

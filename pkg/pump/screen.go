@@ -118,7 +118,7 @@ func (p *Pump) draw(units float64) {
 	p.reservoir = max(0, before-units)
 	p.drawn = before - p.reservoir
 	for _, level := range lowReservoirLevels {
-		level += stroke / 2 // doses such as 0.1 are not exact in binary
+		level += 0.01 // doses such as 0.1 are not exact in binary
 		if before > level && p.reservoir <= level {
 			p.setMessage(true)
 		}

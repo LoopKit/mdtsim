@@ -12,22 +12,27 @@ import (
 // this one has until Loop sets it.
 const maxBolusLimit = 25
 
-const (
-	strokesPerUnit = 40
-	stroke         = 1.0 / strokesPerUnit
-	firstStroke    = 500 * time.Millisecond
-	timePerStroke  = 1800 * time.Millisecond
-)
+const firstStroke = 500 * time.Millisecond
+
+// strokes is how many strokes this model delivers a unit in, and how long
+// each takes. A 522 drew 1.4 U from its reservoir in 56 s.
+func strokes(model string) (perUnit float64, each time.Duration) {
+	if generation(model) >= 23 {
+		return 40, 1800 * time.Millisecond
+	}
+	return 20, 2 * time.Second
+}
 
 // bolusDuration is how long a dose takes. The first stroke is all but
-// immediate: a 0.025 U dose was over in less than 0.8 s, while 0.5 U was
-// still going after 21 s.
-func bolusDuration(units float64) time.Duration {
-	strokes := int(units/stroke + 0.5)
-	if strokes < 1 {
+// immediate: on a 523 a 0.025 U dose was over in less than 0.8 s, while
+// 0.5 U was still going after 21 s.
+func bolusDuration(units float64, model string) time.Duration {
+	perUnit, each := strokes(model)
+	n := int(units*perUnit + 0.5)
+	if n < 1 {
 		return 0
 	}
-	return firstStroke + time.Duration(strokes-1)*timePerStroke
+	return firstStroke + time.Duration(n-1)*each
 }
 
 func (p *Pump) bolusing() bool { return p.now().Before(p.bolusUntil) }
@@ -38,11 +43,12 @@ func (p *Pump) stopBolus() {
 		return
 	}
 	b := &p.delivered[len(p.delivered)-1]
-	strokes := 0
+	perUnit, each := strokes(p.model)
+	n := 0
 	if elapsed := p.now().Sub(b.At) - firstStroke; elapsed >= 0 {
-		strokes = 1 + int(elapsed/timePerStroke)
+		n = 1 + int(elapsed/each)
 	}
-	b.Units = min(b.Units, float64(strokes)/strokesPerUnit)
+	b.Units = min(b.Units, float64(n)/perUnit)
 	p.reservoir += max(0, p.drawn-b.Units)
 	p.bolusUntil = p.now()
 	p.note(fmt.Sprintf("the bolus stopped at %.3f of %.3f U", b.Units, b.Programmed))

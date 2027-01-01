@@ -137,10 +137,23 @@ func TestAWaitingMessageBlocksSuspendOnly(t *testing.T) {
 	}
 }
 
-// The reply a 523 gave at 54.2 U.
+// The replies a 523 gave at 54.2 U and a 522 at 32.5 U.
 func TestReservoirMatchesARealReply(t *testing.T) {
 	if got := reservoirBody(54.2, "523"); !bytes.Equal(got, []byte{4, 0, 0, 0x08, 0x78}) {
 		t.Errorf("54.2 U is sent as %x", got)
+	}
+	if got := reservoirBody(32.5, "522"); !bytes.Equal(got, []byte{2, 0x01, 0x45}) {
+		t.Errorf("32.5 U is sent as %x", got)
+	}
+}
+
+// A 522 gave 0.5 U in less than 22.8 s, and 1.4 U in 56 s.
+func TestA522DeliversFasterThanA523(t *testing.T) {
+	if got := bolusDuration(0.5, "522"); got != 18500*time.Millisecond {
+		t.Errorf("0.5 U takes a 522 %s", got)
+	}
+	if got := bolusDuration(0.5, "523"); got != 34700*time.Millisecond {
+		t.Errorf("0.5 U takes a 523 %s", got)
 	}
 }
 

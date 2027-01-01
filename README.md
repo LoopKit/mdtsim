@@ -77,7 +77,9 @@ before it is trusted to check what the encoder writes.
 ## How the pump answers a dose
 
 These replies match a real 523, tested on the bench on 2026-12-31
-(`pkg/pump/dose.go`). Other models have not been checked.
+(`pkg/pump/dose.go`). On 2027-01-01 a real 522 answered the same way to a
+dose when idle, during a bolus, repeated, and over the maximum. It delivers
+1.5 U a minute, faster than the 523. Other models have not been checked.
 
 | The dose arrives | The pump | Insulin |
 |---|---|---|
@@ -112,8 +114,10 @@ and 2027-01-01 (`pkg/pump/screen.go`).
 | Status, a menu or a message | `pumpBusy` (0x0c) | **acknowledged, but stays suspended** | works |
 | Empty reservoir alarm | error 7 | error 7 | `commandRefused` |
 
-Resume was tried on the 523 only with the status screen open, and a bolus
-only with the status screen or a message.
+A 522 did the same with its status screen open, and after a low reservoir
+warning it ignored a resume until ESC then ACT. A resume with a menu open was
+not tried on either, and a bolus only on the 523, with the status screen or a
+message.
 
 - **Buttons**: Loop can press them by radio, and a tester can with `/press`.
   ESC opens the status screen from home, and goes back one level from
@@ -214,6 +218,9 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
 ## Still to do
 
 - Temp basal and settings reads.
+- The Max Delivery alarm. A 522 raised it after about 21 U in 20 minutes: it
+  stopped, answered as it does for an empty reservoir alarm, and 0x75 read
+  `0133`. ESC then ACT cleared it, with no rewind needed.
 - The alerts a 523 broadcasts while a message or alarm waits. Loop can hear
   one instead of the answer to its command.
 - Reply timing. A 523 answers in about 155 ms, but takes about 0.55 s to
