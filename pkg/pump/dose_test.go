@@ -147,13 +147,33 @@ func TestReservoirMatchesARealReply(t *testing.T) {
 	}
 }
 
-// A 522 gave 0.5 U in less than 22.8 s, and 1.4 U in 56 s.
-func TestA522DeliversFasterThanA523(t *testing.T) {
-	if got := bolusDuration(0.5, "522"); got != 18500*time.Millisecond {
-		t.Errorf("0.5 U takes a 522 %s", got)
+// The times are those of MinimedKit's PumpModel.bolusDeliveryTime. The
+// simulator is up to a stroke quicker, as its first one is immediate.
+func TestBolusSpeed(t *testing.T) {
+	for _, c := range []struct {
+		model string
+		units float64
+		want  time.Duration
+	}{
+		{"522", 0.5, 20 * time.Second},
+		{"522", 10, 400 * time.Second},
+		{"523", 0.5, 40 * time.Second},
+		{"523", 2, 80 * time.Second},
+		{"523", 7.5, 300 * time.Second},
+		{"523", 10, 300 * time.Second},
+		{"523", 25, 300 * time.Second},
+	} {
+		got := bolusDuration(c.units, c.model)
+		if got > c.want || got < c.want-2*time.Second {
+			t.Errorf("%g U takes a %s %s, expected about %s", c.units, c.model, got, c.want)
+		}
+		if in := deliveredAfter(got, c.units, c.model); in < c.units-0.051 || in > c.units {
+			t.Errorf("a %s has given %g of %g U at the end", c.model, in, c.units)
+		}
 	}
-	if got := bolusDuration(0.5, "523"); got != 34700*time.Millisecond {
-		t.Errorf("0.5 U takes a 523 %s", got)
+	// 10 U starts at double speed, until the extra 2.5 U is in.
+	if in := deliveredAfter(time.Minute, 10, "523"); in != 3 {
+		t.Errorf("a 523 has given %g of 10 U after a minute, expected 3", in)
 	}
 }
 

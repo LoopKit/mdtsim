@@ -2,6 +2,7 @@ package pump
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -14,25 +15,61 @@ const maxBolusLimit = 25
 
 const firstStroke = 500 * time.Millisecond
 
-// strokes is how many strokes this model delivers a unit in, and how long
-// each takes. A 522 drew 1.4 U from its reservoir in 56 s.
-func strokes(model string) (perUnit float64, each time.Duration) {
-	if generation(model) >= 23 {
-		return 40, 1800 * time.Millisecond
+// On an x23 or later a dose over fastOver units is given in fastDuration, by
+// doubling or tripling the normal rate at the start.
+const (
+	fastOver       = 7.5
+	fastDuration   = 5 * time.Minute
+	unitsPerMinute = 1.5
+)
+
+func isFast(units float64, model string) bool {
+	return generation(model) >= 23 && units > fastOver
+}
+
+// strokes is how many strokes a dose takes per unit, and how long each one
+// takes. The speeds are MinimedKit's (PumpModel.bolusDeliveryTime): 1.5 U a
+// minute, or half that on an x23 or later for less than 1 U.
+func strokes(units float64, model string) (perUnit float64, each time.Duration) {
+	switch {
+	case generation(model) < 23:
+		return 20, 2 * time.Second
+	case units < 1:
+		return 40, 2 * time.Second
 	}
-	return 20, 2 * time.Second
+	return 40, time.Second
 }
 
 // bolusDuration is how long a dose takes. The first stroke is all but
-// immediate: on a 523 a 0.025 U dose was over in less than 0.8 s, while
-// 0.5 U was still going after 21 s.
+// immediate: on a 523 a 0.025 U dose was over in less than 0.8 s.
 func bolusDuration(units float64, model string) time.Duration {
-	perUnit, each := strokes(model)
+	if isFast(units, model) {
+		return fastDuration
+	}
+	perUnit, each := strokes(units, model)
 	n := int(units*perUnit + 0.5)
 	if n < 1 {
 		return 0
 	}
 	return firstStroke + time.Duration(n-1)*each
+}
+
+// deliveredAfter is how much of a dose is in after a while, as
+// PumpModel.estimateBolusProgress has it.
+func deliveredAfter(elapsed time.Duration, units float64, model string) float64 {
+	if elapsed < firstStroke {
+		return 0
+	}
+	if isFast(units, model) {
+		in, left := 0.0, units
+		for left > 0 {
+			in += min(left, elapsed.Minutes()*unitsPerMinute, fastOver)
+			left -= fastOver
+		}
+		return math.Floor(in*20) / 20
+	}
+	perUnit, each := strokes(units, model)
+	return min(units, float64(1+int((elapsed-firstStroke)/each))/perUnit)
 }
 
 func (p *Pump) bolusing() bool { return p.now().Before(p.bolusUntil) }
@@ -43,14 +80,10 @@ func (p *Pump) stopBolus() {
 		return
 	}
 	b := &p.delivered[len(p.delivered)-1]
-	perUnit, each := strokes(p.model)
-	n := 0
-	if elapsed := p.now().Sub(b.At) - firstStroke; elapsed >= 0 {
-		n = 1 + int(elapsed/each)
-	}
-	b.Units = min(b.Units, float64(n)/perUnit)
+	b.Units = deliveredAfter(p.now().Sub(b.At), b.Programmed, p.model)
 	p.reservoir += max(0, p.drawn-b.Units)
 	p.bolusUntil = p.now()
+	b.done = p.bolusUntil
 	p.note(fmt.Sprintf("the bolus stopped at %.3f of %.3f U", b.Units, b.Programmed))
 }
 

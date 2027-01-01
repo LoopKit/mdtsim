@@ -42,15 +42,14 @@ func TestAnOpenStatusScreenBlocksCancellingABolus(t *testing.T) {
 	send(t, p, a, MsgButtonPress, ButtonESC)
 	expectAck(t, send(t, p, a, MsgSuspendResume, 1))
 
-	// 0.5 s for the first stroke and 1.8 s for each after it.
-	if d := p.Delivered(); len(d) != 1 || d[0].Units != 0.15 || d[0].Programmed != 1 {
-		t.Errorf("delivered %+v, expected 0.15 of 1 U", d)
+	if d := p.Delivered(); len(d) != 1 || d[0].Units != 0.25 || d[0].Programmed != 1 {
+		t.Errorf("delivered %+v, expected 0.25 of 1 U", d)
 	}
-	if got := p.State().Reservoir; got < 99.849 || got > 99.851 {
-		t.Errorf("%g U left, expected 99.85", got)
+	if got := p.State().Reservoir; got < 99.749 || got > 99.751 {
+		t.Errorf("%g U left, expected 99.75", got)
 	}
 	page, _ := p.historyPage(0)
-	if want := []byte{evBolusNormal, 0, 40, 0, 6}; !bytes.Equal(page[:5], want) {
+	if want := []byte{evBolusNormal, 0, 40, 0, 10}; !bytes.Equal(page[:5], want) {
 		t.Errorf("history starts %x, expected %x", page[:5], want)
 	}
 }

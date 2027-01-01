@@ -78,8 +78,12 @@ before it is trusted to check what the encoder writes.
 
 These replies match a real 523, tested on the bench on 2026-12-31
 (`pkg/pump/dose.go`). On 2027-01-01 a real 522 answered the same way to a
-dose when idle, during a bolus, repeated, and over the maximum. It delivers
-1.5 U a minute, faster than the 523. Other models have not been checked.
+dose when idle, during a bolus, repeated, and over the maximum. Other models
+have not been checked.
+
+Bolus speeds are MinimedKit's (`PumpModel.bolusDeliveryTime`): 1.5 U a minute.
+An x23 or later gives less than 1 U at half that, and more than 7.5 U in 5
+minutes.
 
 | The dose arrives | The pump | Insulin |
 |---|---|---|

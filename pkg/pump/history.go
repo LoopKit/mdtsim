@@ -150,7 +150,7 @@ func (p *Pump) historyPage(pageNum int) ([]byte, bool) {
 	}
 	events := make([][]byte, 0, len(p.delivered))
 	for _, b := range p.delivered {
-		if p.now().Before(b.At.Add(bolusDuration(b.Units, p.model))) {
+		if p.now().Before(b.done) {
 			// A real pump records a bolus once it is all in.
 			continue
 		}

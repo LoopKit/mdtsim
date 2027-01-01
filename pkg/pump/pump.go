@@ -44,6 +44,7 @@ type Bolus struct {
 	Units      float64   `json:"units"`      // what went in, less than programmed if it was stopped
 	Programmed float64   `json:"programmed"` // what was asked for
 	At         time.Time `json:"at"`
+	done       time.Time // when it finished or was stopped
 }
 
 // Pump is a Medtronic pump on the air.
@@ -432,8 +433,8 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// before it answers. Loop hearing the answer or not makes no
 		// difference to the insulin, which is why an unanswered
 		// arguments exchange is uncertain and not a refusal.
-		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now()})
 		p.bolusUntil = p.now().Add(bolusDuration(units, p.model))
+		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now(), done: p.bolusUntil})
 		p.draw(units)
 		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
