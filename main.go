@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
@@ -95,6 +96,12 @@ func main() {
 	if err := rileylink.ServeGATT(server, *hci, id.Address); err != nil {
 		fatalf("could not serve the RileyLink: %s", err)
 	}
+
+	go func() {
+		for range time.Tick(time.Second) {
+			p.Tick()
+		}
+	}()
 
 	if *api != "" {
 		go serveAPI(*api, p, server.Name)

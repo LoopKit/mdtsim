@@ -44,7 +44,6 @@ type Bolus struct {
 	Units      float64   `json:"units"`      // what went in, less than programmed if it was stopped
 	Programmed float64   `json:"programmed"` // what was asked for
 	At         time.Time `json:"at"`
-	done       time.Time // when it finished or was stopped
 }
 
 // Pump is a Medtronic pump on the air.
@@ -61,11 +60,20 @@ type Pump struct {
 	alarm     byte    // the alarm that is active, or 0
 	message   bool    // a message, such as low reservoir, waits to be cleared
 	reservoir float64 // units left
-	drawn     float64 // units the latest bolus took from the reservoir
+	drawn     float64 // units the latest bolus has taken from the reservoir
 	maxBolus  float64 // the largest dose it accepts, in units
 	battery   float64 // volts
 
+	schedule    []basalSegment // the standard profile, once Loop writes it
+	scheduleRaw []byte         // the frames of one being written
+	temp        *tempBasal     // the one running, if any
+	basalDue    float64        // units due that do not make up a pulse yet
+	totals      Totals
+	clock       time.Time // everything due before this has been delivered
+	history     []record  // oldest first
+
 	delivered []Bolus
+	bolusOpen bool // the latest bolus is still going in
 	// bolusUntil is when the dose being delivered is all in.
 	bolusUntil time.Time
 
@@ -130,18 +138,31 @@ func New(c Config) *Pump {
 	}
 }
 
+// lock takes the lock and brings delivery up to date.
+func (p *Pump) lock() {
+	p.mu.Lock()
+	p.advance()
+}
+
+// Tick brings delivery up to date, so that what happens at the pump is noted
+// when it happens and not when somebody next asks.
+func (p *Pump) Tick() {
+	p.lock()
+	p.mu.Unlock()
+}
+
 // SetClock replaces the pump's clock, for tests.
 func (p *Pump) SetClock(now func() time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.now = now
+	p.now, p.clock = now, now()
 }
 
 // Silence makes the pump leave one half of the next command of this
 // message type unanswered. Loop's own retries inside that exchange are
 // part of the same half, so the silence holds until the half is over.
 func (p *Pump) Silence(s Silence, msgType byte) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	if s != p.silence {
 		p.note("the next " + messageName(msgType) + ": " + silenceName(s))
@@ -153,7 +174,7 @@ func (p *Pump) Silence(s Silence, msgType byte) {
 // back. Out of range it hears nothing: no answer, and no dose taken, which
 // is what tells this apart from a silence. It ends a timed outage too.
 func (p *Pump) SetOutOfRange(out bool) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.outOfRange, p.outageUntil = out, time.Time{}
 	if out {
@@ -166,7 +187,7 @@ func (p *Pump) SetOutOfRange(out bool) {
 // OutageFor takes the pump out of range for d, after which it answers
 // again by itself, as a pump does when its wearer walks back.
 func (p *Pump) OutageFor(d time.Duration) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.outOfRange, p.outageUntil = false, p.now().Add(d)
 	p.note("out of range of the RileyLink for " + d.String())
@@ -196,7 +217,7 @@ func (p *Pump) SetModel(model string) error {
 	if !KnownModel(model) {
 		return fmt.Errorf("%q is not a pump model; the models are %s", model, strings.Join(Models, ", "))
 	}
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.model, p.expecting, p.xfer = model, 0, nil
 	p.note("now a " + model)
@@ -208,7 +229,7 @@ func (p *Pump) SetReservoir(units float64) error {
 	if units < 0 || units > 300 {
 		return fmt.Errorf("a reservoir holds 0 to 300 U, not %g", units)
 	}
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.reservoir = units
 	return nil
@@ -220,7 +241,7 @@ func (p *Pump) SetBattery(volts float64) error {
 	if volts < 0 || volts > 2 {
 		return fmt.Errorf("a battery is 0 to 2 V, not %g", volts)
 	}
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.battery = volts
 	return nil
@@ -230,18 +251,17 @@ func (p *Pump) SetBattery(volts float64) error {
 // confirm is still in here: that is what makes the delivery uncertain
 // rather than failed, and what Loop reconciles from history later.
 func (p *Pump) Delivered() []Bolus {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	return append([]Bolus(nil), p.delivered...)
 }
 
 // Suspend stops and restarts delivery, as the pump's own buttons would.
 func (p *Pump) Suspend(suspended bool) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
-	p.suspended = suspended
+	p.setSuspended(suspended, false)
 	if suspended {
-		p.stopBolus()
 		p.note("suspended at the pump")
 	} else {
 		p.note("resumed at the pump")
@@ -251,7 +271,7 @@ func (p *Pump) Suspend(suspended bool) {
 // InsulinBitPackingScale is how a dose is packed for this model: 40ths of
 // a unit from the x23 on, 10ths before (PumpModel.swift).
 func (p *Pump) InsulinBitPackingScale() int {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	return insulinBitPackingScale(p.model)
 }
@@ -285,7 +305,7 @@ func (p *Pump) Receive(packet []byte) []byte {
 		return nil
 	}
 
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 
 	p.lastAsked = p.now()
@@ -365,6 +385,8 @@ func (p *Pump) receiveShort(m Message) []byte {
 		return p.reply(MsgReadErrorStatus, p.errorStatusBody())
 	case MsgReadRemainingInsulin:
 		return p.reply(MsgReadRemainingInsulin, reservoirBody(p.reservoir, p.model))
+	case MsgReadTempBasal:
+		return p.reply(MsgReadTempBasal, p.tempBasalBody())
 	case MsgGetBattery:
 		return p.reply(MsgGetBattery, batteryBody(p.battery))
 	case MsgReadTime:
@@ -434,9 +456,9 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// difference to the insulin, which is why an unanswered
 		// arguments exchange is uncertain and not a refusal.
 		p.bolusUntil = p.now().Add(bolusDuration(units, p.model))
-		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now(), done: p.bolusUntil})
-		p.draw(units)
-		log.Infof("pump; delivering %.2f U, %.1f U left", units, p.reservoir)
+		p.delivered = append(p.delivered, Bolus{Units: units, Programmed: units, At: p.now()})
+		p.drawn, p.bolusOpen = 0, true
+		log.Infof("pump; delivering %.2f U of %.1f U", units, p.reservoir)
 		p.note(fmt.Sprintf("took a bolus of %.2f U", units))
 	case MsgSetMaxBolus:
 		if units, ok := decodeMaxBolus(m.Body); ok {
@@ -452,17 +474,12 @@ func (p *Pump) receiveArguments(m Message) []byte {
 			p.press(m.Body[1])
 		}
 	case MsgChangeTempBasal:
-		if p.alarm != 0 {
-			p.note("refused a temp basal: an alarm is active")
-			return p.errorResponse(errAlarmActive)
-		}
+		return p.changeTempBasal(m.Body)
 	case MsgSetBasalProfileStandard, MsgSetBasalProfileA, MsgSetBasalProfileB:
 		// A schedule comes in numbered frames, each acked, and only the
 		// first follows a command. The top bit marks the last one.
-		if len(m.Body) > 0 && m.Body[0]&0x80 == 0 {
+		if !p.scheduleFrame(m.Body) {
 			p.expecting = m.Type
-		} else {
-			p.note("basal schedule written by Loop")
 		}
 	case MsgGetHistoryPage:
 		pageNum := 0
@@ -478,7 +495,7 @@ func (p *Pump) receiveArguments(m Message) []byte {
 		// Unlike every other command, the answer to the arguments is the
 		// data itself rather than an acknowledgement: the first frame.
 		p.xfer = &historyXfer{frames: framesFor(page)}
-		log.Infof("pump; handing over history page %d, %d events", pageNum, len(p.delivered))
+		log.Infof("pump; handing over history page %d, %d events in all", pageNum, len(p.history))
 		p.note(fmt.Sprintf("handed over history page %d", pageNum))
 		return p.nextFrame()
 	}

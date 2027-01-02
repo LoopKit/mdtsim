@@ -84,6 +84,7 @@ func TestALowReservoirMessageWaitsBehindABolus(t *testing.T) {
 	p, a, wait := dosePump(t, 20.5)
 	p.Receive(short(a, MsgBolus))
 	expect(t, p, a, 2.5, 0)
+	wait(25 * time.Second)
 	if s := p.State(); !s.Message || s.Screen != "home" {
 		t.Fatalf("message %v on screen %q, expected one waiting behind home", s.Message, s.Screen)
 	}

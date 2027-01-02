@@ -1,6 +1,9 @@
 package pump
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // What is open on the pump's screen and what that does to a suspend or a
 // resume, as seen on a real 523 on 2026-12-31 and 2027-01-01. Other models
@@ -47,7 +50,7 @@ func (p *Pump) show(s screen) {
 
 // Press presses a button on the pump.
 func (p *Pump) Press(button byte) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.press(button)
 }
@@ -89,7 +92,7 @@ func (p *Pump) press(button byte) {
 // SetMessage puts up a message such as low reservoir, or clears it. During a
 // bolus it waits behind the bolus screen until ESC is pressed.
 func (p *Pump) SetMessage(waiting bool) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	p.setMessage(waiting)
 }
@@ -112,16 +115,30 @@ func (p *Pump) setMessage(waiting bool) {
 // lowReservoirLevels are where the 523 put up a low reservoir message.
 var lowReservoirLevels = []float64{20, 10, 0}
 
-// draw takes a bolus from the reservoir.
-func (p *Pump) draw(units float64) {
+// draw takes insulin from the reservoir.
+func (p *Pump) draw(units float64, at time.Time) {
 	before := p.reservoir
-	p.reservoir = max(0, before-units)
-	p.drawn = before - p.reservoir
+	p.reservoir = max(0, math.Round((before-units)*1e6)/1e6)
 	for _, level := range lowReservoirLevels {
 		level += 0.01 // doses such as 0.1 are not exact in binary
 		if before > level && p.reservoir <= level {
 			p.setMessage(true)
+			left := byte(p.reservoir*10 + 0.5)
+			p.record(always(append([]byte{evLowReservoir, left}, encodeTimestamp(at)...)))
 		}
+	}
+}
+
+// setSuspended stops or restarts delivery and writes it down.
+func (p *Pump) setSuspended(suspend, byRadio bool) {
+	if suspend {
+		p.stopBolus()
+	}
+	was := p.suspended
+	p.suspended = suspend
+	p.recordSuspend(suspend, byRadio)
+	if was && !suspend && p.temp == nil {
+		p.recordSchedule(p.now())
 	}
 }
 
@@ -138,11 +155,11 @@ func (p *Pump) suspendResume(suspend bool) []byte {
 			return p.errorResponse(errPumpBusy)
 		}
 		p.note("acknowledged a resume without acting on it: the screen shows: " + s.String())
+		p.recordSuspend(false, true)
 		return p.ack()
 	}
-	p.suspended = suspend
+	p.setSuspended(suspend, true)
 	if suspend {
-		p.stopBolus()
 		p.note("suspended by Loop")
 	} else {
 		p.note("resumed by Loop")
@@ -157,19 +174,23 @@ const alarmEmptyReservoir = 0x3e
 // further, or clears it. It stops delivery; once cleared, the pump still has
 // to be rewound and primed before it takes a dose.
 func (p *Pump) SetEmptyReservoir(alarm bool) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	if alarm == (p.alarm != 0) {
 		return
 	}
+	now := p.now()
 	p.suspended = alarm
 	if !alarm {
+		p.record(always(append([]byte{evClearAlarm, p.alarm}, encodeTimestamp(now)...)))
 		p.alarm = 0
 		p.note("the empty reservoir alarm was cleared")
 		return
 	}
 	p.stopBolus()
 	p.alarm, p.reservoir, p.unprimed, p.unloaded = alarmEmptyReservoir, 0, true, true
+	p.temp = nil
+	p.record(always(append([]byte{evAlarm, p.alarm, 0x03, 0x33}, encodeTimestamp(now)...)))
 	p.note("empty reservoir alarm")
 }
 

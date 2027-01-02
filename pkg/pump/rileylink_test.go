@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"testing"
+	"time"
 
 	"github.com/LoopKit/mdtsim/pkg/encoding"
 	"github.com/LoopKit/mdtsim/pkg/rileylink"
@@ -104,7 +105,9 @@ func TestUncertainBolusThroughTheRileyLink(t *testing.T) {
 	if len(d) != 1 || d[0].Units != 4.0 {
 		t.Fatalf("delivered %v, expected the 4 U to have gone in anyway", d)
 	}
-	if got := p.reservoir; got != 96 {
+	later := time.Now().Add(bolusDuration(4, "723"))
+	p.now = func() time.Time { return later }
+	if got := p.State().Reservoir; got != 96 {
 		t.Errorf("reservoir reads %g U, expected 96", got)
 	}
 }

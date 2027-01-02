@@ -106,6 +106,25 @@ The 523 also sometimes answered a new dose with `pumpBusy` while idle,
 some seconds after a repeated 0.025 U dose, and delivered nothing. The
 simulator does not do that.
 
+## Basal insulin and the reservoir
+
+The pump delivers the schedule Loop writes to it, and nothing before that.
+Insulin leaves the reservoir as it goes in, a bolus included. `totals` in
+`/status` is what really went in, whatever Loop knows of it.
+
+| | What the simulator does | From |
+|---|---|---|
+| Temp basal set or cancelled | carried out, and **not acknowledged**: Loop reads it back | a 523 and a 522 |
+| Temp basal while suspended, during a bolus, or during an alarm | `commandRefused`, `pumpBusy`, error 7 | a 523, and a 522 while suspended; the rest of the x22 is a **guess** |
+| Basal during a bolus | goes on | a 523's reservoir |
+| History for temp basals, suspend, resume, rewind, prime, alarms and low reservoir | the same bytes, in the same order | a 523, and a 522 for suspend and resume |
+| A temp basal runs out | the scheduled basal's start is recorded at that second | a 551 |
+| Basal leaves in pulses of 0.025 U (0.05 U before the x23), each when it is due | a change of rate keeps the part of a pulse that was due | **guess** |
+| Suspend and resume during a temp basal | it goes on after the resume, its time having run on, and no scheduled basal is recorded | a 523 and a 522 |
+| A temp basal runs out while suspended | the scheduled basal's start is recorded at the resume | history in LoopKit's tests |
+| The schedule changes during a temp basal | nothing recorded | **guess** |
+| Rewind, then prime | 3 U primed and basal back at once; a real one took about a minute | simplified |
+
 ## When a screen is open on the pump
 
 Loop cancels a bolus by suspending the pump, and what is on the pump's screen
@@ -212,7 +231,10 @@ curl -s -XPOST rpi:8081/pump    -d '{"model":"522","reservoir":80,"battery":1.25
 
 `primed` (false after a rewind), `message` (one waits to be cleared) and
 `emptyReservoir` (the alarm is active) work the same way, and
-`/press -d '{"button":"esc"}'` (or `act`) presses a button on the pump. `/pump` takes any of its fields and leaves the rest alone. Every POST
+`/press -d '{"button":"esc"}'` (or `act`) presses a button on the pump.
+`/tempBasal -d '{"rate":0.5,"minutes":30}'` sets a temp basal as the pump's
+own buttons would, which history tells apart from one of Loop's; 0 minutes
+cancels. `/pump` takes any of its fields and leaves the rest alone. Every POST
 answers with the status that results, and a request with a bad value
 changes nothing. The API has no password: run it on a bench network.
 
@@ -221,7 +243,7 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
 
 ## Still to do
 
-- Temp basal and settings reads.
+- Settings reads.
 - The Max Delivery alarm. A 522 raised it after about 21 U in 20 minutes: it
   stopped, answered as it does for an empty reservoir alarm, and 0x75 read
   `0133`. ESC then ACT cleared it, with no rewind needed.
@@ -229,9 +251,9 @@ Signals still work for the silence: `USR1` for `arguments`, `USR2` for
   one instead of the answer to its command.
 - Reply timing. A 523 answers in about 155 ms, but takes about 0.55 s to
   refuse a suspend, while the RileyLink is already sending it again.
-- More history event types. Only the normal bolus is written. An event
-  type the simulator fills in wrongly is worse than one it does not offer,
-  so the rest wait until there is something to check them against.
+- More history event types. An event type the simulator fills in wrongly is
+  worse than one it does not offer, so the rest wait until there is
+  something to check them against.
 
 ## Tests
 
