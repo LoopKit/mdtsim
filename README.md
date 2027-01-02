@@ -114,15 +114,15 @@ Insulin leaves the reservoir as it goes in, a bolus included. `totals` in
 
 | | What the simulator does | From |
 |---|---|---|
-| Temp basal set or cancelled | carried out, and **not acknowledged**: Loop reads it back | a 523 |
-| Temp basal while suspended, during a bolus, or during an alarm | `commandRefused`, `pumpBusy`, error 7 | a 523 |
+| Temp basal set or cancelled | carried out, and **not acknowledged**: Loop reads it back | a 523 and a 522 |
+| Temp basal while suspended, during a bolus, or during an alarm | `commandRefused`, `pumpBusy`, error 7 | a 523, and a 522 while suspended; the rest of the x22 is a **guess** |
 | Basal during a bolus | goes on | a 523's reservoir |
 | History for temp basals, suspend, resume, rewind, prime, alarms and low reservoir | the same bytes, in the same order | a 523, and a 522 for suspend and resume |
 | A temp basal runs out | the scheduled basal's start is recorded at that second | a 551 |
 | Basal leaves in pulses of 0.025 U (0.05 U before the x23), each when it is due | a change of rate keeps the part of a pulse that was due | **guess** |
-| Suspend during a temp basal | ends it | **guess**, as Loop assumes |
+| Suspend and resume during a temp basal | it goes on after the resume, its time having run on, and no scheduled basal is recorded | a 523 and a 522 |
+| A temp basal runs out while suspended | the scheduled basal's start is recorded at the resume | history in LoopKit's tests |
 | The schedule changes during a temp basal | nothing recorded | **guess** |
-| An x22 and a temp basal | acknowledged, and refused when a 523 would | **guess** |
 | Rewind, then prime | 3 U primed and basal back at once; a real one took about a minute | simplified |
 
 ## When a screen is open on the pump

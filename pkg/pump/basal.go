@@ -11,20 +11,24 @@ import (
 // Seen on a real 523 (SN 788161) on 2026-12-31 and 2027-01-01, unless it says
 // otherwise:
 //   - It carries out a temp basal without acknowledging it. Loop finds out
-//     by reading it back.
-//   - It refuses one while suspended, during a bolus and during an alarm.
+//     by reading it back. A 522 (SN 588088) does the same.
+//   - It refuses one while suspended, as the 522 does, during a bolus and
+//     during an alarm.
+//   - A temp basal goes on after a suspend and resume, on the 522 too. Its
+//     time runs on while suspended, and the resume records no scheduled basal.
 //   - Basal goes on during a bolus.
 //   - The records it writes, and their order.
 //
 // From a real 551's page in MinimedKit's tests: a temp basal that runs out
-// writes the start of the scheduled basal, at the second it ends.
+// writes the start of the scheduled basal, at the second it ends. In LoopKit's
+// testReconcilingBasalProfileStartBeforeResume, one that runs out while the
+// pump is suspended writes it at the resume instead.
 //
 // Guesses:
 //   - Basal goes in one pulse at a time, each when its insulin is due, and a
 //     change of rate keeps the part of a pulse that was due.
-//   - A suspend ends a temp basal, as Loop assumes.
 //   - A schedule change during a temp basal is not recorded.
-//   - An x22 acknowledges a temp basal. Its refusals are those of the 523.
+//   - An x22 refuses a temp basal during a bolus or an alarm as the 523 does.
 
 type basalSegment struct {
 	start time.Duration // from midnight
@@ -134,7 +138,9 @@ func (p *Pump) advance() {
 		case p.temp != nil && !next.Before(p.temp.ends):
 			p.temp = nil
 			p.note("the temp basal ran out")
-			p.recordSchedule(next)
+			if p.basalRunning() {
+				p.recordSchedule(next)
+			}
 		case p.temp == nil && p.basalRunning() && next.Equal(segment):
 			p.recordSchedule(next)
 		}
@@ -187,10 +193,7 @@ func (p *Pump) changeTempBasal(body []byte) []byte {
 		return p.errorResponse(code)
 	}
 	p.startTempBasal(int(body[1])<<8|int(body[2]), body[3], remoteStamp(p.now()))
-	if generation(p.model) >= 23 {
-		return nil
-	}
-	return p.ack()
+	return nil
 }
 
 // SetTempBasal sets a temp basal with the pump's own buttons, in steps of

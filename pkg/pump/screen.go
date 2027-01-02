@@ -133,12 +133,11 @@ func (p *Pump) draw(units float64, at time.Time) {
 func (p *Pump) setSuspended(suspend, byRadio bool) {
 	if suspend {
 		p.stopBolus()
-		p.temp = nil
 	}
 	was := p.suspended
 	p.suspended = suspend
 	p.recordSuspend(suspend, byRadio)
-	if was && !suspend {
+	if was && !suspend && p.temp == nil {
 		p.recordSchedule(p.now())
 	}
 }

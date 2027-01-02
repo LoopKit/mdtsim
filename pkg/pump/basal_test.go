@@ -96,6 +96,57 @@ func TestTempBasalAndSuspendAreRecordedAsA523DoesIt(t *testing.T) {
 		"1f202b52014107", "7b002b52010107003000")
 }
 
+// The records are the real pumps', from 2027-01-01.
+func TestATempBasalGoesOnAfterASuspend(t *testing.T) {
+	at := time.Date(2007, time.January, 2, 13, 10, 20, 0, time.UTC)
+	p, a, set := basalPump(t, "523", at, 0, 1.2)
+	setTemp(t, p, a, 2, 1)
+	set(at.Add(71 * time.Second))
+	expectAck(t, send(t, p, a, MsgSuspendResume, 1))
+	set(at.Add(212 * time.Second))
+	expectAck(t, send(t, p, a, MsgSuspendResume, 0))
+	if got := p.State().BasalRate; got != 2 {
+		t.Errorf("after the resume the basal rate is %g", got)
+	}
+	set(at.Add(277 * time.Second))
+	setTemp(t, p, a, 0, 0)
+	expectHistory(t, p,
+		"3350144a0d420700", "1601144a0d4207",
+		"1e011f4b0d4207", "1f20344d0d4207",
+		"3300394e0d420700", "1600394e0d4207", "7b00394e0d0207003000")
+
+	at = time.Date(2005, time.January, 1, 12, 59, 31, 0, time.UTC)
+	p, a, set = basalPump(t, "522", at, 0, 1.2)
+	if got := setTemp(t, p, a, 2, 1); got != -1 {
+		t.Errorf("a temp basal was answered with %#x; a 522 says nothing", got)
+	}
+	set(at.Add(23 * time.Second))
+	expectAck(t, send(t, p, a, MsgSuspendResume, 1))
+	set(at.Add(105 * time.Second))
+	expectAck(t, send(t, p, a, MsgSuspendResume, 0))
+	expectHistory(t, p,
+		"33501f7b0c410500", "16011f7b0c4105",
+		"1e00367b0c4105", "1f0010410d4105")
+}
+
+func TestATempBasalRunsOutWhileSuspended(t *testing.T) {
+	at := time.Date(2027, time.January, 1, 10, 0, 0, 0, time.UTC)
+	p, a, set := basalPump(t, "523", at, 0, 1)
+	setTemp(t, p, a, 2, 1)
+	set(at.Add(15 * time.Minute))
+	p.Suspend(true)
+	before := len(p.history)
+	set(at.Add(40 * time.Minute))
+	if got := len(p.history) - before; got != 0 {
+		t.Errorf("%d records written while suspended", got)
+	}
+	p.Suspend(false)
+	if got := p.history[len(p.history)-1](p.model); got[0] != evBasalStart {
+		t.Errorf("the resume ends with %x", got)
+	}
+	expectUnits(t, "delivered", p.State().Totals.Basal, 0.5)
+}
+
 // The records are the real 523's, but for the time: it took a minute.
 func TestRewindAndPrimeAreRecorded(t *testing.T) {
 	at := time.Date(2007, time.January, 2, 4, 5, 24, 0, time.UTC)
